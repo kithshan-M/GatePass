@@ -1246,3 +1246,170 @@ textarea:disabled {
 .list.compact li {
   padding: 0.5rem 0.75rem;
 }
+
+/* ---------- Check-in ---------- */
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.checkin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin: 1.5rem 0;
+}
+
+.checkin-grid .card {
+  margin: 0;
+}
+
+@media (max-width: 800px) {
+  .checkin-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.scanner-view {
+  position: relative;
+  aspect-ratio: 1;
+  background: #000000;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.scanner-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  visibility: hidden;
+}
+
+.scanner-view.is-on video {
+  visibility: visible;
+}
+
+.scanner-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.manual-entry {
+  margin-top: 1rem;
+}
+
+.scan-result {
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  text-align: center;
+  border: 2px solid var(--border);
+  background: var(--surface);
+}
+
+.scan-result p {
+  margin: 0.25rem 0;
+}
+
+/* The tone is also spelled out in the headline and icon, never colour alone. */
+.scan-result--ok {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 14%, var(--surface));
+}
+
+.scan-result--warn {
+  border-color: #d97706;
+  background: color-mix(in srgb, #d97706 16%, var(--surface));
+}
+
+.scan-result--bad {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+}
+
+.scan-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--muted);
+}
+
+.scan-result--ok .scan-icon {
+  background: var(--success);
+}
+
+.scan-result--warn .scan-icon {
+  background: #d97706;
+}
+
+.scan-result--bad .scan-icon {
+  background: var(--danger);
+}
+
+.scan-headline {
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.scan-seat {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.checkin-counter {
+  margin-top: 1rem !important;
+}
+
+.checkin-counter p {
+  margin: 0 0 0.5rem;
+}
+
+.counter-number {
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  height: 0.6rem;
+  background: var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--success);
+  transition: width 0.3s ease;
+}
+
+.recent-scans li {
+  gap: 0.75rem;
+}
+
+.scan-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  margin-right: 0.5rem;
+  background: var(--danger);
+}
+
+.scan-dot--admitted {
+  background: var(--success);
+}
+
+.scan-dot--already_checked_in,
+.scan-dot--undone {
+  background: #d97706;
+}

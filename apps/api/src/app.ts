@@ -12,6 +12,7 @@ import { genRequestId } from './middleware/requestId.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { createAccessTokenSigner } from './modules/auth/tokens.js';
+import type { CheckInService } from './modules/checkin/checkin.service.js';
 import { CatalogService } from './modules/events/catalog.service.js';
 import { catalogRouter } from './modules/events/events.routes.js';
 import { holdsRouter } from './modules/holds/holds.routes.js';
@@ -43,6 +44,7 @@ export interface AppDependencies {
   orders: OrdersService;
   payments: { provider: PaymentProvider; jobs: OrderJobs };
   tickets: TicketsService;
+  checkIn: CheckInService;
 }
 
 /**
@@ -57,6 +59,7 @@ export function createApp({
   orders,
   payments,
   tickets,
+  checkIn,
 }: AppDependencies): Express {
   const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
   const authenticate = createAuthenticate(signer);
@@ -87,7 +90,7 @@ export function createApp({
     res.json({ name: 'GatePass API', version: 'v1' });
   });
   api.use('/auth', authRouter(authService, cookieSettings, authenticate));
-  api.use('/orgs', orgsRouter(new OrgsService(), authenticate));
+  api.use('/orgs', orgsRouter(new OrgsService(), authenticate, { checkIn }));
   api.use('/events', catalogRouter(new CatalogService()));
   api.use('/events/:eventId', holdsRouter(holds, authenticate));
   api.use(ordersRouter(orders, payments.provider, authenticate));

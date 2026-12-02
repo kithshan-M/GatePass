@@ -8,6 +8,8 @@ import {
   updateOrgSchema,
 } from './orgs.schemas.js';
 import type { Actor, OrgsService } from './orgs.service.js';
+import { checkInRouter } from '../checkin/checkin.routes.js';
+import type { CheckInService } from '../checkin/checkin.service.js';
 import { orgEventsRouter } from '../events/events.routes.js';
 import { EventsService } from '../events/events.service.js';
 import { venuesRouter } from '../venues/venues.routes.js';
@@ -18,9 +20,19 @@ function actorOf(req: Parameters<RequestHandler>[0]): Actor {
   return { userId: req.auth!.userId, orgId: req.tenant!.orgId, role: req.tenant!.role };
 }
 
-export function orgsRouter(orgs: OrgsService, authenticate: RequestHandler): Router {
+export function orgsRouter(
+  orgs: OrgsService,
+  authenticate: RequestHandler,
+  deps: { checkIn: CheckInService },
+): Router {
   const router = Router();
   router.use(authenticate);
+  // Before the general /events mount, so the org lookup runs once.
+  router.use(
+    '/:orgId/events/:eventId/check-in',
+    requireOrgRole('staff'),
+    checkInRouter(deps.checkIn),
+  );
 
   router.post('/', async (req, res) => {
     const input = createOrgSchema.parse(req.body);

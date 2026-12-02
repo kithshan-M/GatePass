@@ -126,7 +126,14 @@ export function OrgEventPage() {
             {formatInZone(event.startsAt, tz)} · {event.venue.name}, {event.venue.city}
           </p>
         </div>
-        <PhaseBadge phase={event.phase} />
+        <div className="header-actions">
+          <PhaseBadge phase={event.phase} />
+          {event.status === 'published' && (
+            <Link className="button" to={`/orgs/${orgId}/events/${event.id}/check-in`}>
+              Check-in
+            </Link>
+          )}
+        </div>
       </div>
 
       {event.status === 'cancelled' && (

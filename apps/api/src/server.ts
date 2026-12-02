@@ -6,6 +6,7 @@ import { loadConfig } from './config/env.js';
 import { createLogger } from './lib/logger.js';
 import { pingMongo } from './lib/mongo.js';
 import { pingRedis } from './lib/redis.js';
+import { createAccessTokenSigner } from './modules/auth/tokens.js';
 import { SocketBroadcaster, attachRealtime } from './realtime/socket.js';
 
 async function main(): Promise<void> {
@@ -30,6 +31,7 @@ async function main(): Promise<void> {
     orders,
     payments: { provider, jobs },
     tickets: services.tickets,
+    checkIn: services.checkIn,
   });
 
   const server = createServer(app);
@@ -39,8 +41,12 @@ async function main(): Promise<void> {
   const pub = redis.duplicate();
   const sub = redis.duplicate();
   await Promise.all([pub.connect(), sub.connect()]);
+  // Staff sockets (check-in) authenticate with the same access-token cookie as the API.
+  const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
   const io = attachRealtime(server, {
     holds,
+    checkIn: services.checkIn,
+    verifyAccessToken: (token) => signer.verify(token),
     corsOrigins: config.CORS_ORIGINS,
     logger,
     adapter: createAdapter(pub, sub),

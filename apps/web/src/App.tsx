@@ -3,6 +3,7 @@ import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth } from './auth/RequireAuth';
 import { Layout } from './components/Layout';
 import { CatalogPage } from './pages/CatalogPage';
+import { CheckInPage } from './pages/CheckInPage';
 import { HomePage } from './pages/HomePage';
 import { OrderPage } from './pages/OrderPage';
 import { TicketPage } from './pages/TicketPage';
@@ -72,6 +73,14 @@ export function App() {
             element={
               <RequireAuth>
                 <OrgEventPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orgs/:orgId/events/:eventId/check-in"
+            element={
+              <RequireAuth>
+                <CheckInPage />
               </RequireAuth>
             }
           />

@@ -202,3 +202,34 @@ export interface Ticket {
   eventId: string;
   event: { title: string; startsAt: string; endsAt: string; venue: string; timezone: string };
 }
+
+export interface CheckInStats {
+  total: number;
+  checkedIn: number;
+}
+
+export type ScanResult =
+  'admitted' | 'already_checked_in' | 'void' | 'wrong_event' | 'not_found' | 'invalid' | 'undone';
+
+export interface ScanEntry {
+  id: string;
+  result: ScanResult;
+  at: string;
+  by: string;
+  ticket: { id: string; code: string; label: string } | null;
+}
+
+export interface ScanOutcome {
+  result: Exclude<ScanResult, 'undone'>;
+  message: string;
+  ticket: {
+    id: string;
+    code: string;
+    label: string;
+    tierName: string | null;
+    holderName: string;
+    checkedInAt: string | null;
+    checkedInBy: string | null;
+  } | null;
+  stats: CheckInStats;
+}

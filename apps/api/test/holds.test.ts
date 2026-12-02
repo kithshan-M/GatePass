@@ -5,7 +5,8 @@ import request from 'supertest';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../src/lib/logger.js';
 import { attachRealtime, SocketBroadcaster } from '../src/realtime/socket.js';
-import { buildTestApp, signUp } from './helpers.js';
+import { createAccessTokenSigner } from '../src/modules/auth/tokens.js';
+import { buildTestApp, signUp, testConfig } from './helpers.js';
 import {
   RecordingBroadcaster,
   TEST_PREFIX,
@@ -375,8 +376,11 @@ describe('real-time updates (Socket.IO)', () => {
     const { holds } = services;
     app = buildTestApp({ services });
     server = createServer(app);
+    const signer = createAccessTokenSigner(testConfig.JWT_ACCESS_SECRET, 900);
     const io = attachRealtime(server, {
       holds,
+      checkIn: services.checkIn,
+      verifyAccessToken: (token) => signer.verify(token),
       corsOrigins: ['http://localhost:5173'],
       logger: createLogger({ level: 'silent' }),
     });

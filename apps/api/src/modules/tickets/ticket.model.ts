@@ -6,7 +6,7 @@ import { tenantScoped } from '../../lib/tenantScope.js';
  * One admission. A seat is one ticket; each standing place is its own ticket.
  *   valid  can be used at the door
  *   void   no longer admits (refunds and cancellations, Phase 8)
- * `checkedInAt` is set by the door scanner (Phase 7).
+ * `checkedInAt`/`checkedInBy` are set by the door scanner (check-in module).
  */
 export const TICKET_STATUSES = ['valid', 'void'] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
@@ -35,6 +35,8 @@ export interface Ticket {
   event: { title: string; startsAt: Date; endsAt: Date; venue: string; timezone: string };
   status: TicketStatus;
   checkedInAt: Date | null;
+  /** The staff member who admitted the ticket. */
+  checkedInBy: Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -66,6 +68,7 @@ const ticketSchema = new Schema<Ticket>(
     },
     status: { type: String, enum: TICKET_STATUSES, required: true, default: 'valid' },
     checkedInAt: { type: Date, default: null },
+    checkedInBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true },
 );
@@ -73,7 +76,10 @@ ticketSchema.plugin(tenantScoped);
 // Issuing is idempotent: a retried job can't create a second ticket for the same line.
 ticketSchema.index({ orderId: 1, lineKey: 1 }, { unique: true });
 ticketSchema.index({ userId: 1, 'event.startsAt': 1 });
-ticketSchema.index({ eventId: 1, status: 1 });
+// Door counts: valid tickets for an event, and how many are checked in.
+ticketSchema.index({ orgId: 1, eventId: 1, status: 1, checkedInAt: 1 });
+// Manual entry at the door looks tickets up by code within the organization.
+ticketSchema.index({ orgId: 1, code: 1 });
 
 export type TicketDocument = HydratedDocument<Ticket>;
 export const TicketModel = model<Ticket>('Ticket', ticketSchema);

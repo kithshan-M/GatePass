@@ -211,6 +211,23 @@ When an order is paid, a job issues its **tickets**: one per seat, and one per s
 | GET    | `/tickets/:ticketId/qr.svg`       | signed in | The QR code image                                          |
 | POST   | `/orders/:orderId/resend-tickets` | signed in | Email the tickets again (once a minute)                    |
 
+### Check-in
+
+Any member of the organization (staff, admin or owner) can open **Check-in** on a published event and scan tickets with the device camera, or type a ticket's code.
+
+- **The signature is checked first.** Forged codes and random QR codes are rejected without a database lookup.
+- **Admission is one conditional update:** "mark checked in if this ticket is valid, for this event, and not checked in yet". If two doors scan the same ticket at the same instant, exactly one admits it; the other sees _already checked in_, with when and by whom.
+- **Every outcome is a result, not an error:** `admitted`, `already_checked_in`, `void`, `wrong_event`, `not_found` or `invalid`. Tickets from other organizations are simply `not_found`, revealing nothing. Every scan is logged.
+- **Admins can undo a check-in** made by mistake.
+- **Live counts:** staff screens join a Socket.IO room (`checkin:watch`), authenticated by the same access-token cookie as the API, with organization membership checked on every watch. Each admission or undo pushes the new counts and the scan to every door.
+- **The camera needs https or localhost.** On a phone on your local network (`http://192.168.x.x`), browsers block the camera: use a tunnel with https, or type codes instead.
+
+| Method | Path                                                   | Who    | What                                      |
+| ------ | ------------------------------------------------------ | ------ | ----------------------------------------- |
+| GET    | `/orgs/:orgId/events/:eventId/check-in`                | staff+ | Counts and the 20 most recent scans       |
+| POST   | `/orgs/:orgId/events/:eventId/check-in/scan`           | staff+ | `{ "qr": "GP1…" }` or `{ "code": "T-…" }` |
+| POST   | `/orgs/:orgId/events/:eventId/check-in/:ticketId/undo` | admin+ | Reverse a check-in                        |
+
 ### Tests
 
 API tests run against an in-memory MongoDB (`mongodb-memory-server`). The first run downloads a MongoDB binary, which can take a few minutes.

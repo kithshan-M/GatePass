@@ -4,6 +4,7 @@ import type { Logger } from './lib/logger.js';
 import { createMailer } from './lib/mailer.js';
 import { connectMongo, disconnectMongo } from './lib/mongo.js';
 import { createRedis } from './lib/redis.js';
+import { CheckInService, type CheckInBroadcaster } from './modules/checkin/checkin.service.js';
 import { HoldStore } from './modules/holds/holdStore.js';
 import { HoldsService, type SeatBroadcaster } from './modules/holds/holds.service.js';
 import { OrdersService } from './modules/orders/orders.service.js';
@@ -18,7 +19,11 @@ const QUEUE_PREFIX = 'gp:bull';
  * Connects to MongoDB and Redis and builds the services shared by the API
  * server (server.ts) and the standalone job worker (worker.ts).
  */
-export async function createServices(config: Config, logger: Logger, broadcaster: SeatBroadcaster) {
+export async function createServices(
+  config: Config,
+  logger: Logger,
+  broadcaster: SeatBroadcaster & CheckInBroadcaster,
+) {
   const redis = createRedis(config.REDIS_URL, logger);
   await Promise.all([
     connectMongo(config.MONGO_URI, logger).catch((err: unknown) => {
@@ -45,8 +50,9 @@ export async function createServices(config: Config, logger: Logger, broadcaster
     graceSeconds: config.CHECKOUT_GRACE_SECONDS,
     logger,
   });
+  const tokens = new TicketTokens(config.TICKET_SIGNING_SECRET);
   const tickets = new TicketsService({
-    tokens: new TicketTokens(config.TICKET_SIGNING_SECRET),
+    tokens,
     mailer: createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM, logger }),
     jobs,
     redis,
@@ -55,8 +61,11 @@ export async function createServices(config: Config, logger: Logger, broadcaster
   });
   logger.info({ provider: provider.name }, 'Payment provider ready');
 
+  const checkIn = new CheckInService({ tokens, broadcaster, logger });
+
   return {
     redis,
+    checkIn,
     store,
     holds,
     provider,

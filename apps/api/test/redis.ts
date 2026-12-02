@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { createLogger } from '../src/lib/logger.js';
+import { CheckInService, type CheckInBroadcaster } from '../src/modules/checkin/checkin.service.js';
 import { HoldStore } from '../src/modules/holds/holdStore.js';
 import type { Mail, Mailer } from '../src/lib/mailer.js';
 import { OrdersService, type OrderJobs } from '../src/modules/orders/orders.service.js';
@@ -65,10 +66,17 @@ export async function closeTestRedis(): Promise<void> {
 }
 
 /** Records broadcasts so tests can assert on them. */
-export class RecordingBroadcaster implements SeatBroadcaster {
+export class RecordingBroadcaster implements SeatBroadcaster, CheckInBroadcaster {
   readonly changes: { eventId: string; change: SeatChange }[] = [];
+  readonly checkIns: {
+    eventId: string;
+    update: Parameters<CheckInBroadcaster['checkInChanged']>[1];
+  }[] = [];
   seatsChanged(eventId: string, change: SeatChange) {
     this.changes.push({ eventId, change });
+  }
+  checkInChanged(eventId: string, update: Parameters<CheckInBroadcaster['checkInChanged']>[1]) {
+    this.checkIns.push({ eventId, update });
   }
 }
 
@@ -123,9 +131,14 @@ export const TEST_TICKET_SECRET = 'test-ticket-secret-that-is-at-least-32-chars'
 
 /** Holds, orders, tickets and (by default simulated) payments wired like production. */
 export function buildServices(
-  opts: { broadcaster?: SeatBroadcaster; provider?: PaymentProvider; graceSeconds?: number } = {},
+  opts: {
+    broadcaster?: SeatBroadcaster & CheckInBroadcaster;
+    provider?: PaymentProvider;
+    graceSeconds?: number;
+  } = {},
 ) {
-  const { store, holds, broadcaster } = buildHolds({ broadcaster: opts.broadcaster });
+  const broadcaster = opts.broadcaster ?? new RecordingBroadcaster();
+  const { store, holds } = buildHolds({ broadcaster });
   const provider = opts.provider ?? new SimulatedProvider(testRedis(), TEST_PREFIX);
   const jobs = new InlineJobs();
   const logger = createLogger({ level: 'silent' });
@@ -150,5 +163,6 @@ export function buildServices(
   });
   jobs.orders = orders;
   jobs.tickets = tickets;
-  return { store, holds, broadcaster, provider, jobs, orders, tickets, mailer, tokens };
+  const checkIn = new CheckInService({ tokens, broadcaster, logger });
+  return { store, holds, broadcaster, provider, jobs, orders, tickets, mailer, tokens, checkIn };
 }
