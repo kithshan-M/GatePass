@@ -330,4 +330,4 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull req
 
 Each image carries build provenance and an SBOM.
 
-**Deploying to a server:** [deploy/](deploy/) has a ready-to-use Docker Compose setup for a single server, with Caddy for automatic HTTPS, plus a [step-by-step guide](deploy/README.md) covering first deployment, updates, rollbacks and backups. CI validates those files on every run.
+**Deploying to a server:** [deploy/](deploy/) has a ready-to-use Docker Compose setup for a single server, with Caddy for automatic HTTPS, plus a [step-by-step guide](deploy/README.md) covering first deployment, updates, rollbacks and backups. CI validates those files on every run, and once a server is configured it **deploys every passing push to `main` automatically** over SSH, rolling back by itself if the new build doesn't become healthy ([setup](deploy/README.md#automatic-deploys)).

@@ -4,8 +4,8 @@
 #   docker compose pull
 #   docker compose up -d
 #
-# Add --profile mongo to every command to run MongoDB on this server instead
-# of a managed database such as MongoDB Atlas.
+# To run MongoDB on this server instead of a managed database such as MongoDB
+# Atlas, set COMPOSE_PROFILES=mongo in .env.
 
 # Distinct from the development stack's name ("gatepass"), so running both on
 # one machine can never touch the other's containers or data.

@@ -20,7 +20,7 @@ Internet ──HTTPS──▶ caddy ─┬─ /api, /socket.io, /health ─▶ a
 
 - **A server:** 2 CPUs and 4 GB RAM is a good start (each sign-in's password check briefly uses about 128 MB), running Ubuntu 24.04 or similar with Docker installed.
 - **A domain name** whose DNS A record points at the server. It must resolve before the first start, or Caddy can't get a certificate.
-- **MongoDB:** a [MongoDB Atlas](https://www.mongodb.com/atlas) cluster (it handles backups), or run it on the server with `--profile mongo`.
+- **MongoDB:** a [MongoDB Atlas](https://www.mongodb.com/atlas) cluster (it handles backups), or run it on the server by setting `COMPOSE_PROFILES=mongo` in `.env`.
 - **An SMTP provider** for ticket emails. The API refuses to start in production without one.
 - **Stripe keys.** Start with test keys (`sk_test_…`) and a test purchase, then switch to live keys.
 - **Published images:** a push to `main` that passes CI publishes them.
@@ -51,7 +51,7 @@ Internet ──HTTPS──▶ caddy ─┬─ /api, /socket.io, /health ─▶ a
 
    Fill in every value. For `IMAGE_TAG`, use the full commit SHA of a successful CI run on `main` (`sha-<sha>`), or a release such as `1.2.0`. Generate the two secrets with `openssl rand -base64 48`.
 
-4. **Start it.** If MongoDB runs on this server, add `--profile mongo` to every `docker compose` command.
+4. **Start it.**
 
    ```bash
    docker compose pull
@@ -72,15 +72,68 @@ Before selling for real, buy a ticket end to end with Stripe test keys: check th
 
 ## Updating
 
-Set `IMAGE_TAG` in `.env` to the new build, then:
+Once [automatic deploys](#automatic-deploys) are set up, every push to `main` that passes CI deploys itself. By hand:
 
 ```bash
-docker compose pull && docker compose up -d
+sh deploy.sh sha-<full commit sha>      # or a release such as 1.2.0
 ```
 
-The API restarts in a few seconds. Seat holds and queued jobs live in Redis, so they survive the restart.
+The script points `IMAGE_TAG` in `.env` at the new build, pulls it, restarts what changed, reloads Caddy, and waits for the API to report ready. **If the new build never becomes ready, it rolls back to the previous one by itself** and exits with an error. It keeps the current and previous images and removes older ones.
 
-**Rolling back:** put the previous `IMAGE_TAG` back and run the same command. Pin exact tags rather than `latest`, so you always know what is running.
+The API restarts in a few seconds. Seat holds and queued jobs live in Redis, so they survive the restart. A broken release means up to two minutes of downtime before the rollback finishes (`READY_TIMEOUT=60 sh deploy.sh …` shortens the wait).
+
+**Rolling back by hand:** run `sh deploy.sh <previous tag>`. Pin exact tags rather than `latest`, so you always know what is running.
+
+## Automatic deploys
+
+CI's `deploy` job runs after the images are published, for pushes to `main` only:
+
+1. It copies `compose.yml`, `Caddyfile` and `deploy.sh` to the server.
+2. It runs `deploy.sh sha-<commit>` over SSH.
+3. It checks `https://<DOMAIN>/health/ready` from outside.
+
+A failed deploy rolls back and turns the CI run red. Until `DEPLOY_HOST` is set the job is skipped, so CI stays green before you have a server.
+
+One-time setup:
+
+1. **A deploy user on the server**, allowed to run Docker, owning the deploy folder:
+
+   ```bash
+   sudo adduser --disabled-password --gecos "" deploy
+   sudo usermod -aG docker deploy
+   sudo mkdir -p /opt/gatepass && sudo chown deploy: /opt/gatepass
+   ```
+
+   Put `.env` in `/opt/gatepass` (step 3 of the first deployment) and log in to the registry **as this user** (step 2), so it can pull the images. Membership of the `docker` group is root-equivalent: use this user only for deploys.
+
+2. **An SSH key just for CI.** On your own computer:
+
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C "gatepass-ci" -f gatepass_deploy
+   ssh-copy-id -i gatepass_deploy.pub deploy@<server>   # or append the .pub file to ~deploy/.ssh/authorized_keys
+   ssh-keyscan -t ed25519 <server>                      # the server's host key, for the next step
+   ```
+
+   Check that the `ssh-keyscan` fingerprint matches the one your hosting provider shows for the server.
+
+3. **On GitHub**, go to Settings → Environments → New environment and name it `production`. Add:
+
+   | Kind     | Name                 | Value                                               |
+   | -------- | -------------------- | --------------------------------------------------- |
+   | Secret   | `DEPLOY_SSH_KEY`     | the private key file `gatepass_deploy` (whole file) |
+   | Secret   | `DEPLOY_KNOWN_HOSTS` | the `ssh-keyscan` output line                       |
+   | Variable | `DEPLOY_HOST`        | the server's IP or hostname                         |
+   | Variable | `DEPLOY_DOMAIN`      | the site's domain, e.g. `tickets.example.com`       |
+
+   Add `DEPLOY_HOST` and `DEPLOY_DOMAIN` under Settings → Secrets and variables → Actions → **Variables** too. The job checks `DEPLOY_HOST` before the environment is loaded.
+
+   Optional variables: `DEPLOY_USER` (default `deploy`), `DEPLOY_PATH` (default `/opt/gatepass`), `DEPLOY_SSH_PORT` (default `22`).
+
+   Then delete the private key from your computer: GitHub has it now.
+
+4. **Optional approval:** add required reviewers to the `production` environment. Every deploy then waits for one of them to click Approve.
+
+Deploys run one at a time. A push that lands during a deploy waits for it, then deploys the newer build.
 
 ## Day to day
 
@@ -119,6 +172,6 @@ You can run this exact setup locally before renting a server:
 - Build the images and tag them with an `IMAGE_PREFIX` and `IMAGE_TAG` of your choice.
 - Set `DOMAIN=localhost`. Caddy then uses its own local certificate.
 - Set `HTTP_PORT` and `HTTPS_PORT` to free ports.
-- Use `--profile mongo`.
+- Set `COMPOSE_PROFILES=mongo`.
 
 To skip SMTP and Stripe for such a trial only, set `SMTP_URL=smtp://localhost:1025`, leave the `STRIPE_*` lines out and set `ALLOW_SIMULATED_PAYMENTS=true`. Never do that on a public server.
