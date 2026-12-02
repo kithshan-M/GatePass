@@ -34,6 +34,13 @@ const CHANGED_WHILE_EDITING =
   'This event was changed by someone else while you were editing. Reload and try again.';
 
 export class EventsService {
+  constructor(
+    private readonly hooks: {
+      /** Runs after an event is cancelled; refunds buyers (queued as a job). */
+      onCancelled?: (orgId: string, eventId: string) => Promise<void>;
+    } = {},
+  ) {}
+
   async list(orgId: string, filter: { status?: EventStatus }) {
     const events = await EventModel.find({
       orgId,
@@ -194,6 +201,8 @@ export class EventsService {
       { returnDocument: 'after' },
     ).lean();
     if (!updated) throw new ConflictError(CHANGED_WHILE_EDITING);
+    // The event is cancelled either way; if queuing fails, the job can be re-queued later.
+    await this.hooks.onCancelled?.(orgId, eventId);
     return toOrgEvent(updated);
   }
 

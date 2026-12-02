@@ -74,6 +74,24 @@ export class BullJobs implements OrderJobs, TicketJobs {
       },
     );
   }
+
+  async refundEvent(orgId: string, eventId: string) {
+    // Many attempts: one failing refund (provider outage) retries the whole
+    // job, which skips orders already refunded.
+    await this.queues.orders.add(
+      'refund-event',
+      { orgId, eventId },
+      { jobId: `refund-event-${eventId}`, ...retry(12, 30_000) },
+    );
+  }
+
+  async emailRefund(orderId: string) {
+    await this.queues.notifications.add(
+      'email-refund',
+      { orderId },
+      { jobId: `email-refund-${orderId}`, ...retry(6, 10_000) },
+    );
+  }
 }
 
 export function createQueues(connection: Redis, prefix: string) {
@@ -121,6 +139,9 @@ export async function startWorkers(opts: {
       else if (job.name === 'issue-tickets') {
         await opts.tickets.issueForOrder(data.orderId);
         await opts.jobs.emailTickets(data.orderId, 'issued');
+      } else if (job.name === 'refund-event') {
+        const { orgId, eventId } = job.data as { orgId: string; eventId: string };
+        await opts.orders.refundEvent(orgId, eventId);
       }
     },
     10,
@@ -131,6 +152,7 @@ export async function startWorkers(opts: {
     async (job) => {
       const data = job.data as { orderId: string; reason: 'issued' | 'resend' };
       if (job.name === 'email-tickets') await opts.tickets.emailOrder(data.orderId, data.reason);
+      else if (job.name === 'email-refund') await opts.tickets.emailRefund(data.orderId);
     },
     5,
   );

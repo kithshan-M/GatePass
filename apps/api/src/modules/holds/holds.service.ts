@@ -143,6 +143,16 @@ export class HoldsService {
     return result;
   }
 
+  /** A refunded order's seats go back on sale; viewers see them free up. */
+  async unsellOrder(
+    eventId: string,
+    orderId: string,
+    items: { seatIds: string[]; standing: { sectionId: string; quantity: number }[] },
+  ) {
+    const changes = await this.store.unsell(eventId, orderId, items.seatIds, items.standing);
+    await this.announce(eventId, changes);
+  }
+
   /** Called by the sweeper after it releases expired holds. */
   async announce(eventId: string, changes: HoldChanges) {
     if (changes.released.length === 0 && Object.keys(changes.ga).length === 0) return;

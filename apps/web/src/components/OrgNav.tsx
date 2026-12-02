@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router';
+import type { Role } from '../api/types';
 
-export function OrgNav({ orgId, orgName }: { orgId: string; orgName: string }) {
+export function OrgNav({ orgId, orgName, role }: { orgId: string; orgName: string; role?: Role }) {
   return (
     <nav className="org-nav" aria-label={orgName}>
       <NavLink to={`/orgs/${orgId}`} end>
@@ -8,6 +9,10 @@ export function OrgNav({ orgId, orgName }: { orgId: string; orgName: string }) {
       </NavLink>
       <NavLink to={`/orgs/${orgId}/events`}>Events</NavLink>
       <NavLink to={`/orgs/${orgId}/venues`}>Venues</NavLink>
+      {/* Money and attendee data: admins and owners only (the API enforces it too). */}
+      {(role === 'owner' || role === 'admin') && (
+        <NavLink to={`/orgs/${orgId}/reports`}>Reports</NavLink>
+      )}
     </nav>
   );
 }

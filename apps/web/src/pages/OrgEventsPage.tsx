@@ -57,7 +57,7 @@ export function OrgEventsPage() {
   return (
     <>
       <h1>{org.org.name}</h1>
-      <OrgNav orgId={orgId} orgName={org.org.name} />
+      <OrgNav orgId={orgId} orgName={org.org.name} role={org.role} />
       <div className="page-header">
         <h2>Events</h2>
         <div className="segmented" role="group" aria-label="Filter by status">

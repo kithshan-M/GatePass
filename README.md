@@ -228,6 +228,24 @@ Any member of the organization (staff, admin or owner) can open **Check-in** on 
 | POST   | `/orgs/:orgId/events/:eventId/check-in/scan`           | staff+ | `{ "qr": "GP1…" }` or `{ "code": "T-…" }` |
 | POST   | `/orgs/:orgId/events/:eventId/check-in/:ticketId/undo` | admin+ | Reverse a check-in                        |
 
+### Reports and refunds
+
+Admins and owners get a **Reports** tab: every event's sales, revenue and check-in rate, and per event a report with tickets sold per day, a meter per tier, check-ins per 15 minutes, and the order list.
+
+- **Revenue counts paid orders; refunds are reported separately.** Days are the venue's calendar days. Revenue is never added across currencies: an organization selling in LKR and USD sees one figure per currency.
+- **The order list** filters by status and searches buyer name, email or order reference. Search text is matched literally, never as a pattern.
+- **The attendee list** downloads as CSV (UTF-8 with a byte-order mark for Excel). Cells starting with `=`, `+`, `-` or `@` are prefixed with `'`, so a buyer named `=HYPERLINK(...)` can't run a formula in the organizer's spreadsheet.
+- **Refunding an order** (in full) returns the money through the payment provider, voids the tickets, puts the seats back on sale (live), and emails the buyer the reason. The order is claimed first, so two refunds can't run at once. It only becomes `refunded` after the provider confirms, so a provider failure leaves it paid and retryable. Orders whose tickets were already used at the door can't be refunded.
+- **Cancelling an event** queues a job that refunds every paid order (used tickets included: the event isn't happening) and cancels unpaid ones. It is idempotent, so retries skip orders already refunded.
+
+| Method | Path                                                   | Who    | What                                        |
+| ------ | ------------------------------------------------------ | ------ | ------------------------------------------- |
+| GET    | `/orgs/:orgId/reports`                                 | admin+ | Every event's headline numbers              |
+| GET    | `/orgs/:orgId/events/:eventId/report`                  | admin+ | Sales, tiers, sales per day, check-ins      |
+| GET    | `/orgs/:orgId/events/:eventId/orders?status=&q=&page=` | admin+ | The event's orders and buyers               |
+| GET    | `/orgs/:orgId/events/:eventId/attendees.csv`           | admin+ | Valid tickets as CSV                        |
+| POST   | `/orgs/:orgId/orders/:orderId/refund`                  | admin+ | Refund an order in full (`reason` required) |
+
 ### Tests
 
 API tests run against an in-memory MongoDB (`mongodb-memory-server`). The first run downloads a MongoDB binary, which can take a few minutes.

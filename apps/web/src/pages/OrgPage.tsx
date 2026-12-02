@@ -107,7 +107,7 @@ export function OrgPage() {
         </button>
       </div>
 
-      <OrgNav orgId={orgId} orgName={org.name} />
+      <OrgNav orgId={orgId} orgName={org.name} role={role} />
 
       {actionError && (
         <p className="alert" role="alert">

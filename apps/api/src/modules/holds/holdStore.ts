@@ -251,6 +251,31 @@ redis.call('SET', done, '1', 'PX', 2592000000)
 return reply({ ok = true, sold = sold })
 `;
 
+/**
+ * ARGV: prefix, now, orderId, seatCount, seatId..., then (sectionId, quantity)...
+ *
+ * A refunded order's seats go back on sale. Idempotent per order, so a
+ * retried refund can't release standing places twice.
+ */
+const UNSELL = `${COMMON}
+local order, n = ARGV[3], tonumber(ARGV[4])
+local done = k('unsold:' .. order)
+if redis.call('EXISTS', done) == 1 then return reply({ ok = true, already = true }) end
+for i = 5, 4 + n do
+  if redis.call('SREM', k('sold'), ARGV[i]) == 1 then table.insert(released, ARGV[i]) end
+end
+local i = 5 + n
+while i + 1 <= #ARGV do
+  local sec, qty = ARGV[i], tonumber(ARGV[i + 1])
+  local left = redis.call('HINCRBY', k('gasold'), sec, -qty)
+  if left < 0 then redis.call('HSET', k('gasold'), sec, 0) end
+  gaTouched[sec] = true
+  i = i + 2
+end
+redis.call('SET', done, '1', 'PX', 2592000000)
+return reply({ ok = true })
+`;
+
 /** ARGV: prefix, now, user ('' for anonymous). Returns the full state of one event. */
 const SNAPSHOT = `${COMMON}
 local u = ARGV[3]
@@ -355,6 +380,7 @@ export class HoldStore {
       SWEEP,
       EXTEND_ONCE,
       COMMIT,
+      UNSELL,
     };
     // ioredis sends each script once, then calls it by SHA (EVALSHA).
     for (const [name, lua] of Object.entries(scripts)) {
@@ -454,6 +480,22 @@ export class HoldStore {
     // finds nothing due and re-indexes the event. Harmless.
     await this.track(eventId, r.expiresAt);
     return r.expiresAt;
+  }
+
+  /** Puts a refunded order's seats and standing places back on sale. */
+  async unsell(
+    eventId: string,
+    orderId: string,
+    seatIds: string[],
+    standing: { sectionId: string; quantity: number }[],
+  ): Promise<HoldChanges> {
+    const args = [
+      orderId,
+      seatIds.length,
+      ...seatIds,
+      ...standing.flatMap((s) => [s.sectionId, s.quantity]),
+    ];
+    return this.changes(await this.run('UNSELL', eventId, args));
   }
 
   async commit(

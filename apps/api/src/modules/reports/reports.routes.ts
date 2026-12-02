@@ -1,0 +1,63 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { objectId } from '../../lib/validation.js';
+import { requireOrgRole } from '../../middleware/requireOrgRole.js';
+import { ORDER_STATUSES } from '../orders/order.model.js';
+import type { OrdersService } from '../orders/orders.service.js';
+import type { ReportsService } from './reports.service.js';
+
+const eventParams = z.object({ orgId: objectId, eventId: objectId });
+const orderParams = z.object({ orgId: objectId, orderId: objectId });
+const ordersQuery = z.object({
+  status: z.enum(ORDER_STATUSES).optional(),
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+const refundBody = z.object({ reason: z.string().trim().min(1, 'tell the buyer why').max(500) });
+
+/**
+ * Money and attendee data: admins and owners only. Mounted inside the orgs
+ * router (after authentication):
+ *   GET  /:orgId/reports                            every event's headline numbers
+ *   GET  /:orgId/events/:eventId/report             one event: sales, tiers, attendance
+ *   GET  /:orgId/events/:eventId/orders             the event's orders (filter, search, pages)
+ *   GET  /:orgId/events/:eventId/attendees.csv      valid tickets as CSV
+ *   POST /:orgId/orders/:orderId/refund             refund an order in full
+ */
+export function reportsRouter(reports: ReportsService, orders: OrdersService): Router {
+  const router = Router();
+  const admin = requireOrgRole('admin');
+
+  router.get('/:orgId/reports', admin, async (req, res) => {
+    res.json(await reports.orgSummary(req.tenant!.orgId));
+  });
+
+  router.get('/:orgId/events/:eventId/report', admin, async (req, res) => {
+    const { eventId } = eventParams.parse(req.params);
+    res.json(await reports.eventReport(req.tenant!.orgId, eventId));
+  });
+
+  router.get('/:orgId/events/:eventId/orders', admin, async (req, res) => {
+    const { eventId } = eventParams.parse(req.params);
+    res.json(await reports.eventOrders(req.tenant!.orgId, eventId, ordersQuery.parse(req.query)));
+  });
+
+  router.get('/:orgId/events/:eventId/attendees.csv', admin, async (req, res) => {
+    const { eventId } = eventParams.parse(req.params);
+    const { filename, csv } = await reports.attendeesCsv(req.tenant!.orgId, eventId);
+    res
+      .set('Content-Disposition', `attachment; filename="${filename}"`)
+      .set('Cache-Control', 'private, no-store')
+      .type('text/csv; charset=utf-8')
+      .send(csv);
+  });
+
+  router.post('/:orgId/orders/:orderId/refund', admin, async (req, res) => {
+    const { orderId } = orderParams.parse(req.params);
+    const { reason } = refundBody.parse(req.body);
+    res.json({ order: await orders.refund(req.tenant!.orgId, orderId, reason) });
+  });
+
+  return router;
+}

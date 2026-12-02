@@ -11,7 +11,10 @@ import type { Actor, OrgsService } from './orgs.service.js';
 import { checkInRouter } from '../checkin/checkin.routes.js';
 import type { CheckInService } from '../checkin/checkin.service.js';
 import { orgEventsRouter } from '../events/events.routes.js';
-import { EventsService } from '../events/events.service.js';
+import type { EventsService } from '../events/events.service.js';
+import type { OrdersService } from '../orders/orders.service.js';
+import { reportsRouter } from '../reports/reports.routes.js';
+import type { ReportsService } from '../reports/reports.service.js';
 import { venuesRouter } from '../venues/venues.routes.js';
 import { VenuesService } from '../venues/venues.service.js';
 
@@ -23,7 +26,12 @@ function actorOf(req: Parameters<RequestHandler>[0]): Actor {
 export function orgsRouter(
   orgs: OrgsService,
   authenticate: RequestHandler,
-  deps: { checkIn: CheckInService },
+  deps: {
+    checkIn: CheckInService;
+    events: EventsService;
+    reports: ReportsService;
+    orders: OrdersService;
+  },
 ): Router {
   const router = Router();
   router.use(authenticate);
@@ -33,6 +41,8 @@ export function orgsRouter(
     requireOrgRole('staff'),
     checkInRouter(deps.checkIn),
   );
+  // Reports, order lists and refunds (admins), also ahead of the /events mount.
+  router.use(reportsRouter(deps.reports, deps.orders));
 
   router.post('/', async (req, res) => {
     const input = createOrgSchema.parse(req.body);
@@ -71,7 +81,7 @@ export function orgsRouter(
   });
 
   router.use('/:orgId/venues', requireOrgRole('staff'), venuesRouter(new VenuesService()));
-  router.use('/:orgId/events', requireOrgRole('staff'), orgEventsRouter(new EventsService()));
+  router.use('/:orgId/events', requireOrgRole('staff'), orgEventsRouter(deps.events));
 
   return router;
 }

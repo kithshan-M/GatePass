@@ -12,7 +12,7 @@ Each phase ends in a working, tested, mergeable state. Phases build on each othe
 | 5   | ✅ **Checkout & payments**   | Order state machine, Stripe PaymentIntents, signed webhooks, idempotency keys, BullMQ jobs (release expired holds, finalize orders)                                  |
 | 6   | ✅ **Tickets & QR delivery** | Ticket issuance, signed QR payloads, email delivery job, attendee "My tickets" page                                                                                  |
 | 7   | ✅ **Check-in**              | Staff scanner (camera QR scan in the browser), atomic validation, duplicate-scan protection, live check-in counts                                                    |
-| 8   | **Organizer dashboard**      | Sales, revenue and attendance reports, refunds and cancellations                                                                                                     |
+| 8   | ✅ **Organizer dashboard**   | Sales, revenue and attendance reports, refunds and cancellations                                                                                                     |
 | 9   | **Hardening & delivery**     | Rate limiting, security review, structured observability, Playwright end-to-end tests, load tests on the booking path, container image publishing / CD               |
 
 ## Architecture principles

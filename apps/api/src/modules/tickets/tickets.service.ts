@@ -8,7 +8,7 @@ import { isDuplicateKeyError } from '../../lib/mongoErrors.js';
 import { EventModel } from '../events/event.model.js';
 import { OrderModel, type Order } from '../orders/order.model.js';
 import { UserModel } from '../users/user.model.js';
-import { renderTicketsEmail } from './email.js';
+import { renderRefundEmail, renderTicketsEmail } from './email.js';
 import { TicketModel, newTicketCode, toTicket, type Ticket } from './ticket.model.js';
 import type { TicketTokens } from './ticketToken.js';
 
@@ -195,6 +195,29 @@ export class TicketsService {
       { $set: { ticketsEmailedAt: new Date() } },
     );
     this.deps.logger.info({ orderId, reason, tickets: tickets.length }, 'Tickets emailed');
+  }
+
+  /** Runs as a job after a refund. The job id makes it send once per order. */
+  async emailRefund(orderId: string) {
+    const order = await OrderModel.findOne({ _id: orderId })
+      .setOptions({ crossTenant: true })
+      .lean();
+    if (!order || order.status !== 'refunded') return;
+    const user = await UserModel.findById(order.userId).select({ email: 1, name: 1 }).lean();
+    if (!user) return;
+    await this.deps.mailer.send(
+      renderRefundEmail({
+        to: user.email,
+        holderName: user.name,
+        orderReference: order.reference,
+        eventTitle: order.event.title,
+        amount: order.total,
+        currency: order.currency,
+        reason: order.refundReason ?? 'Refunded by the organizer',
+        ordersUrl: `${this.deps.appUrl.replace(/\/$/, '')}/orders/${orderId}`,
+      }),
+    );
+    this.deps.logger.info({ orderId }, 'Refund email sent');
   }
 
   /** The buyer asks for the email again. Limited to once a minute per order. */

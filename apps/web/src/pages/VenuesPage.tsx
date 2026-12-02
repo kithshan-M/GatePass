@@ -38,7 +38,7 @@ export function VenuesPage() {
   return (
     <>
       <h1>{org.org.name}</h1>
-      <OrgNav orgId={orgId} orgName={org.org.name} />
+      <OrgNav orgId={orgId} orgName={org.org.name} role={org.role} />
       <h2>Venues</h2>
       {error && (
         <p className="alert" role="alert">

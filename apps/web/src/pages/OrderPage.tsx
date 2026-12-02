@@ -244,6 +244,7 @@ const HEADINGS: Record<Exclude<OrderStatus, 'pending_payment'>, string> = {
   failed: 'Payment refunded',
   expired: 'This order expired',
   cancelled: 'Order cancelled',
+  refunded: 'Order refunded',
 };
 
 function Outcome({ order, confirming }: { order: Order; confirming: boolean }) {
@@ -273,6 +274,15 @@ function Outcome({ order, confirming }: { order: Order; confirming: boolean }) {
           <>
             {FAILURE[order.failureReason ?? ''] ?? 'The order could not be completed.'}{' '}
             {order.refundedAt && 'Your payment has been refunded in full.'}
+          </>
+        )}
+        {order.status === 'refunded' && (
+          <>
+            {order.total > 0
+              ? 'The organizer refunded this order in full; it can take 5–10 business days to reach your account.'
+              : 'The organizer cancelled this order.'}{' '}
+            {order.refundReason && <>Reason: {order.refundReason}. </>}
+            The tickets no longer admit entry.{' '}
           </>
         )}
         {order.status === 'expired' && 'Payment was not completed in time. No money was taken.'}

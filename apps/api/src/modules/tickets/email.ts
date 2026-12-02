@@ -116,3 +116,65 @@ export async function renderTicketsEmail(input: {
     attachments,
   };
 }
+
+/** 500050 in LKR → "LKR 5,000.50"; amounts are in the currency's minor unit. */
+export function formatAmount(minor: number, currency: string): string {
+  const digits =
+    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(
+    minor / 10 ** digits,
+  );
+}
+
+/** Tells the buyer their order was refunded and their tickets no longer admit. */
+export function renderRefundEmail(input: {
+  to: string;
+  holderName: string;
+  orderReference: string;
+  eventTitle: string;
+  amount: number;
+  currency: string;
+  reason: string;
+  ordersUrl: string;
+}): Mail {
+  const amount = input.amount > 0 ? formatAmount(input.amount, input.currency) : null;
+  const refundLine = amount
+    ? `We've refunded ${amount} to your original payment method. Depending on your bank, it can take 5–10 business days to appear.`
+    : 'Your order was free, so there is nothing to pay back.';
+
+  const html = `<!doctype html>
+<html lang="en"><body style="margin:0;background:#f7f7f8;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#111827">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:8px;padding:24px">
+      <tr><td>
+        <p style="margin:0;color:#4f46e5;font-weight:700">GatePass</p>
+        <h1 style="margin:12px 0 4px;font-size:22px">Your order for ${escapeHtml(input.eventTitle)} was refunded</h1>
+        <p style="margin:0;color:#374151">Hi ${escapeHtml(input.holderName)},</p>
+        <p style="margin:16px 0 0">${escapeHtml(refundLine)}</p>
+        <p style="margin:16px 0 0"><strong>Reason:</strong> ${escapeHtml(input.reason)}</p>
+        <p style="margin:16px 0 0;color:#374151">The tickets from this order no longer admit entry.</p>
+        <p style="margin:8px 0 0;color:#6b7280;font-size:14px">Order ${escapeHtml(input.orderReference)}</p>
+        <p style="margin:16px 0 0"><a href="${escapeHtml(input.ordersUrl)}" style="color:#4f46e5">See your orders</a></p>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>`;
+
+  const text = [
+    `Your order for ${input.eventTitle} was refunded`,
+    '',
+    `Hi ${input.holderName},`,
+    '',
+    refundLine,
+    '',
+    `Reason: ${input.reason}`,
+    '',
+    'The tickets from this order no longer admit entry.',
+    `Order ${input.orderReference}`,
+    '',
+    `See your orders: ${input.ordersUrl}`,
+  ].join('\n');
+
+  return { to: input.to, subject: `Refund for ${input.eventTitle}`, html, text };
+}

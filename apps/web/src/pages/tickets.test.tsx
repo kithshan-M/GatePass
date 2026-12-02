@@ -164,6 +164,7 @@ describe('paid order page', () => {
     paidAt: new Date().toISOString(),
     failureReason: null,
     refundedAt: null,
+    refundReason: null,
     ticketsIssuedAt: new Date().toISOString(),
     ticketsEmailedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),

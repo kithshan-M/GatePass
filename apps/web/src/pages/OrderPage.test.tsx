@@ -46,6 +46,7 @@ const pending: Order = {
   paidAt: null,
   failureReason: null,
   refundedAt: null,
+  refundReason: null,
   ticketsIssuedAt: null,
   ticketsEmailedAt: null,
   createdAt: new Date().toISOString(),

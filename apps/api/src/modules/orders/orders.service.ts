@@ -7,6 +7,7 @@ import type { HoldStore } from '../holds/holdStore.js';
 import type { HoldsService } from '../holds/holds.service.js';
 import type { PaymentEvent, PaymentProvider } from '../payments/provider.js';
 import { SimulatedProvider } from '../payments/simulated.js';
+import { TicketModel } from '../tickets/ticket.model.js';
 import {
   OrderModel,
   newReference,
@@ -24,7 +25,14 @@ export interface OrderJobs {
   scheduleExpiry(orderId: string, at: Date): Promise<void>;
   /** Issue tickets for a paid order (then email them). Deduplicated per order. */
   issueTickets(orderId: string): Promise<void>;
+  /** Refund every paid order of a cancelled event (and cancel unpaid ones). */
+  refundEvent(orgId: string, eventId: string): Promise<void>;
+  /** Tell the buyer their order was refunded. */
+  emailRefund(orderId: string): Promise<void>;
 }
+
+/** A refund claim older than this is considered abandoned (the process died mid-refund). */
+const REFUND_CLAIM_TIMEOUT_MS = 5 * 60 * 1000;
 
 type StoredOrder = Order & { _id: Types.ObjectId };
 
@@ -307,6 +315,150 @@ export class OrdersService {
       return;
     }
     await this.cancelUnpaid(order, 'expired');
+  }
+
+  /**
+   * Refunds a paid order in full: money back through the payment provider,
+   * tickets voided, seats back on sale, buyer emailed.
+   *
+   * Safe to retry and to run concurrently. The order is claimed first; the
+   * provider refund is idempotent; and the order only becomes "refunded" once
+   * the provider confirms, so a failed refund leaves it paid and retryable.
+   *
+   * `allowUsedTickets` is for cancelled events: organizers can't refund an
+   * order whose tickets were already used, but a cancelled event refunds all.
+   */
+  async refund(
+    orgId: string,
+    orderId: string,
+    reason: string,
+    opts: { allowUsedTickets?: boolean } = {},
+  ) {
+    let order = await OrderModel.findOne({ orgId, _id: orderId }).lean();
+    if (!order) throw new NotFoundError('Order not found');
+    if (order.status === 'refunded') return toOrder(order);
+    if (order.status !== 'paid') {
+      throw new AppError(
+        409,
+        'ORDER_NOT_REFUNDABLE',
+        `Only paid orders can be refunded; this one is ${order.status.replace('_', ' ')}`,
+      );
+    }
+    if (!opts.allowUsedTickets) {
+      const used = await TicketModel.countDocuments({ orgId, orderId, checkedInAt: { $ne: null } });
+      if (used > 0) {
+        throw new AppError(
+          409,
+          'TICKETS_USED',
+          `${used} ${used === 1 ? 'ticket in this order has' : 'tickets in this order have'} already been used at the door`,
+        );
+      }
+    }
+
+    const now = new Date();
+    const claimed = await OrderModel.updateOne(
+      {
+        orgId,
+        _id: orderId,
+        status: 'paid',
+        $or: [
+          { refundClaimedAt: null },
+          { refundClaimedAt: { $lt: new Date(now.getTime() - REFUND_CLAIM_TIMEOUT_MS) } },
+        ],
+      },
+      { $set: { refundClaimedAt: now } },
+    );
+    if (claimed.modifiedCount === 0) {
+      const current = await OrderModel.findOne({ orgId, _id: orderId }).lean();
+      if (current?.status === 'refunded') return toOrder(current);
+      throw new AppError(409, 'REFUND_IN_PROGRESS', 'This order is already being refunded');
+    }
+
+    if (order.payment.intentId && order.total > 0) {
+      try {
+        await this.deps.provider.refund(order.payment.intentId);
+      } catch (err) {
+        await OrderModel.updateOne({ orgId, _id: orderId }, { $set: { refundClaimedAt: null } });
+        this.deps.logger.error({ err, orderId }, 'Refund failed at the payment provider');
+        throw new AppError(
+          502,
+          'REFUND_FAILED',
+          'The payment provider could not process the refund. Try again.',
+        );
+      }
+    }
+
+    order = await OrderModel.findOneAndUpdate(
+      { orgId, _id: orderId, status: 'paid' },
+      {
+        $set: {
+          status: 'refunded',
+          refundedAt: new Date(),
+          refundReason: reason,
+          refundClaimedAt: null,
+        },
+      },
+      { returnDocument: 'after' },
+    ).lean();
+    if (!order) throw new Error(`Order ${orderId} changed during its refund`);
+
+    await TicketModel.updateMany({ orgId, orderId }, { $set: { status: 'void' } });
+    await this.deps.holds.unsellOrder(order.eventId.toString(), orderId, {
+      seatIds: order.items.flatMap((i) => (i.kind === 'seat' ? [i.seatId] : [])),
+      standing: order.items.flatMap((i) =>
+        i.kind === 'standing' ? [{ sectionId: i.sectionId, quantity: i.quantity }] : [],
+      ),
+    });
+    await this.deps.jobs.emailRefund(orderId).catch((err: unknown) => {
+      this.deps.logger.error({ err, orderId }, 'Could not queue the refund email');
+    });
+    this.deps.logger.info({ orderId, reference: order.reference, reason }, 'Order refunded');
+    return toOrder(order);
+  }
+
+  /**
+   * A cancelled event: refund every paid order and cancel unpaid ones. Runs as
+   * a job and is idempotent, so a retry continues where a failure stopped.
+   */
+  async refundEvent(orgId: string, eventId: string) {
+    const event = await EventModel.findOne({ orgId, _id: eventId })
+      .select({ status: 1, cancelReason: 1 })
+      .lean();
+    if (!event || event.status !== 'cancelled') return { refunded: 0, failed: 0 };
+    const reason = `The event was cancelled${event.cancelReason ? `: ${event.cancelReason}` : ''}`;
+
+    for (const pending of await OrderModel.find({
+      orgId,
+      eventId,
+      status: 'pending_payment',
+    }).lean()) {
+      await this.cancelUnpaid(pending, 'cancelled').catch((err: unknown) =>
+        this.deps.logger.error(
+          { err, orderId: pending._id.toString() },
+          'Could not cancel unpaid order',
+        ),
+      );
+    }
+
+    let refunded = 0;
+    let failed = 0;
+    for (const paid of await OrderModel.find({ orgId, eventId, status: 'paid' })
+      .select({ _id: 1 })
+      .lean()) {
+      try {
+        await this.refund(orgId, paid._id.toString(), reason, { allowUsedTickets: true });
+        refunded++;
+      } catch (err) {
+        failed++;
+        this.deps.logger.error(
+          { err, orderId: paid._id.toString() },
+          'Could not refund order of cancelled event',
+        );
+      }
+    }
+    // Throwing makes the job retry the ones that failed; the rest are already done.
+    if (failed > 0) throw new Error(`${failed} orders could not be refunded yet`);
+    return { refunded, failed };
   }
 
   private async cancelUnpaid(

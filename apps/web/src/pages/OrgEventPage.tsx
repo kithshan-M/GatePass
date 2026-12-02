@@ -81,7 +81,10 @@ export function OrgEventPage() {
     });
 
   const cancelEvent = () => {
-    const reason = window.prompt('Why is this event cancelled? Attendees will see this.');
+    const reason = window.prompt(
+      'Cancel this event? Every paid order will be refunded in full and buyers emailed. ' +
+        'This cannot be undone.\n\nWhy is it cancelled? Attendees will see this.',
+    );
     if (!reason) return;
     void act(async () => {
       const res = await api<{ event: OrgEvent }>(`/orgs/${orgId}/events/${eventId}/cancel`, {
@@ -187,6 +190,14 @@ export function OrgEventPage() {
               >
                 Publish event
               </button>
+            )}
+            {event.status !== 'draft' && (
+              <Link
+                className="button button--ghost"
+                to={`/orgs/${orgId}/events/${event.id}/report`}
+              >
+                Sales report
+              </Link>
             )}
             {event.status !== 'draft' && (
               <Link className="button button--ghost" to={`/events/${event.id}`}>

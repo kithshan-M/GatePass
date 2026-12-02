@@ -137,7 +137,8 @@ export interface CatalogResult {
   totalPages: number;
 }
 
-export type OrderStatus = 'pending_payment' | 'paid' | 'expired' | 'cancelled' | 'failed';
+export type OrderStatus =
+  'pending_payment' | 'paid' | 'expired' | 'cancelled' | 'failed' | 'refunded';
 
 export type OrderItem =
   | {
@@ -174,6 +175,7 @@ export interface Order {
   paidAt: string | null;
   failureReason: string | null;
   refundedAt: string | null;
+  refundReason: string | null;
   ticketsIssuedAt: string | null;
   ticketsEmailedAt: string | null;
   createdAt: string;
@@ -232,4 +234,86 @@ export interface ScanOutcome {
     checkedInBy: string | null;
   } | null;
   stats: CheckInStats;
+}
+
+export interface EventReport {
+  event: {
+    id: string;
+    title: string;
+    status: EventStatus;
+    phase: EventPhase;
+    startsAt: string;
+    endsAt: string;
+    timezone: string;
+    currency: string;
+  };
+  totals: {
+    revenue: number;
+    orders: number;
+    ticketsSold: number;
+    capacity: number;
+    checkedIn: number;
+    refundedOrders: number;
+    refundedAmount: number;
+  };
+  tiers: {
+    id: string;
+    name: string;
+    price: number;
+    capacity: number;
+    sold: number;
+    checkedIn: number;
+    revenue: number;
+  }[];
+  /** YYYY-MM-DD in the venue's time zone. */
+  salesByDay: { date: string; tickets: number; revenue: number }[];
+  checkIns: { start: string; count: number }[];
+  checkInBucketMinutes: number;
+}
+
+export interface OrgReport {
+  totals: {
+    events: number;
+    ticketsSold: number;
+    orders: number;
+    revenue: { currency: string; amount: number }[];
+  };
+  events: {
+    id: string;
+    title: string;
+    status: EventStatus;
+    phase: EventPhase;
+    startsAt: string;
+    timezone: string;
+    venue: string;
+    currency: string;
+    capacity: number;
+    ticketsSold: number;
+    checkedIn: number;
+    orders: number;
+    revenue: number;
+  }[];
+}
+
+export interface OrganizerOrder {
+  id: string;
+  reference: string;
+  status: OrderStatus;
+  buyer: { name: string; email: string };
+  ticketCount: number;
+  checkedIn: number;
+  total: number;
+  currency: string;
+  createdAt: string;
+  paidAt: string | null;
+  refundedAt: string | null;
+  refundReason: string | null;
+}
+
+export interface OrganizerOrderPage {
+  orders: OrganizerOrder[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }

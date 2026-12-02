@@ -14,6 +14,8 @@ import { AuthService } from './modules/auth/auth.service.js';
 import { createAccessTokenSigner } from './modules/auth/tokens.js';
 import type { CheckInService } from './modules/checkin/checkin.service.js';
 import { CatalogService } from './modules/events/catalog.service.js';
+import { EventsService } from './modules/events/events.service.js';
+import { ReportsService } from './modules/reports/reports.service.js';
 import { catalogRouter } from './modules/events/events.routes.js';
 import { holdsRouter } from './modules/holds/holds.routes.js';
 import type { HoldsService } from './modules/holds/holds.service.js';
@@ -90,7 +92,18 @@ export function createApp({
     res.json({ name: 'GatePass API', version: 'v1' });
   });
   api.use('/auth', authRouter(authService, cookieSettings, authenticate));
-  api.use('/orgs', orgsRouter(new OrgsService(), authenticate, { checkIn }));
+  api.use(
+    '/orgs',
+    orgsRouter(new OrgsService(), authenticate, {
+      checkIn,
+      orders,
+      reports: new ReportsService(),
+      events: new EventsService({
+        // Cancelling an event refunds its buyers, in the background.
+        onCancelled: (orgId, eventId) => payments.jobs.refundEvent(orgId, eventId),
+      }),
+    }),
+  );
   api.use('/events', catalogRouter(new CatalogService()));
   api.use('/events/:eventId', holdsRouter(holds, authenticate));
   api.use(ordersRouter(orders, payments.provider, authenticate));

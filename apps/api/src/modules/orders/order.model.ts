@@ -3,7 +3,7 @@ import { Schema, Types, model, type HydratedDocument } from 'mongoose';
 import { tenantScoped } from '../../lib/tenantScope.js';
 
 /**
- *   pending_payment ──paid──▶ paid
+ *   pending_payment ──paid──▶ paid ──organizer refund or event cancelled──▶ refunded
  *        │  └─expiry──▶ expired ─┐
  *        └──buyer──▶ cancelled ──┤ a payment that succeeds anyway still
  *                                │ completes the order if the seats are free,
@@ -19,6 +19,7 @@ export const ORDER_STATUSES = [
   'expired',
   'cancelled',
   'failed',
+  'refunded',
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
@@ -74,6 +75,13 @@ export interface Order {
   paidAt: Date | null;
   failureReason: string | null;
   refundedAt: Date | null;
+  /** Why the organizer refunded, shown to the buyer. */
+  refundReason: string | null;
+  /**
+   * Set while a refund is in progress, so two refunds of one order can't run
+   * at once. A claim older than a few minutes is treated as abandoned.
+   */
+  refundClaimedAt: Date | null;
   /** Set once tickets exist for every item; null on paid orders means issuing is still due. */
   ticketsIssuedAt: Date | null;
   /** When the tickets email was first sent. */
@@ -110,6 +118,8 @@ const orderSchema = new Schema<Order>(
     paidAt: { type: Date, default: null },
     failureReason: { type: String, default: null },
     refundedAt: { type: Date, default: null },
+    refundReason: { type: String, default: null, maxlength: 500 },
+    refundClaimedAt: { type: Date, default: null },
     ticketsIssuedAt: { type: Date, default: null },
     ticketsEmailedAt: { type: Date, default: null },
   },
@@ -119,7 +129,8 @@ orderSchema.plugin(tenantScoped);
 orderSchema.index({ userId: 1, idempotencyKey: 1 }, { unique: true });
 orderSchema.index({ 'payment.intentId': 1 }, { unique: true, sparse: true });
 orderSchema.index({ userId: 1, createdAt: -1 });
-orderSchema.index({ eventId: 1, status: 1 });
+// Reports and the organizer's order list: an event's orders by status, in sale order.
+orderSchema.index({ orgId: 1, eventId: 1, status: 1, paidAt: -1 });
 
 export type OrderDocument = HydratedDocument<Order>;
 export const OrderModel = model<Order>('Order', orderSchema);
@@ -155,6 +166,7 @@ export function toOrder(o: Order & { _id: Types.ObjectId }) {
     paidAt: o.paidAt,
     failureReason: o.failureReason,
     refundedAt: o.refundedAt,
+    refundReason: o.refundReason ?? null,
     ticketsIssuedAt: o.ticketsIssuedAt ?? null,
     ticketsEmailedAt: o.ticketsEmailedAt ?? null,
     createdAt: o.createdAt,

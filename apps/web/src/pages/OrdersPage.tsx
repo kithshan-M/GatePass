@@ -10,7 +10,8 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   paid: 'Paid',
   expired: 'Expired',
   cancelled: 'Cancelled',
-  failed: 'Refunded',
+  failed: 'Failed · refunded',
+  refunded: 'Refunded',
 };
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {

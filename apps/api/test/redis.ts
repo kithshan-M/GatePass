@@ -117,6 +117,16 @@ export class InlineJobs implements OrderJobs, TicketJobs {
     this.emails.push({ orderId, reason });
     await this.tickets!.emailOrder(orderId, reason);
   }
+
+  readonly eventRefunds: { orgId: string; eventId: string }[] = [];
+  /** Recorded only; tests run `orders.refundEvent` themselves to control timing. */
+  async refundEvent(orgId: string, eventId: string) {
+    this.eventRefunds.push({ orgId, eventId });
+  }
+
+  async emailRefund(orderId: string) {
+    await this.tickets!.emailRefund(orderId);
+  }
 }
 
 /** Keeps sent emails for assertions. */
