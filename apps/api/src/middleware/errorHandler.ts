@@ -11,7 +11,14 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof AppError) {
     error = err;
   } else if (err instanceof ZodError) {
-    error = new ValidationError(z.flattenError(err));
+    error = new ValidationError({
+      ...z.flattenError(err),
+      // Full paths for nested input (e.g. "seatMap.sections.2.rows"), which flattening loses.
+      issues: err.issues.map((issue) => ({
+        path: issue.path.map(String).join('.'),
+        message: issue.message,
+      })),
+    });
   } else if (isBodyParserError(err)) {
     error = new AppError(err.status, 'BAD_REQUEST', 'Malformed request body');
   } else {

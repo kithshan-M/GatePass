@@ -3,7 +3,10 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
-    public readonly details?: { fieldErrors?: Record<string, string[]> },
+    public readonly details?: {
+      fieldErrors?: Record<string, string[]>;
+      issues?: { path: string; message: string }[];
+    },
   ) {
     super(message);
     this.name = 'ApiError';
@@ -12,6 +15,11 @@ export class ApiError extends Error {
   /** First validation message for a field, if the API returned one. */
   fieldError(field: string): string | undefined {
     return this.details?.fieldErrors?.[field]?.[0];
+  }
+
+  /** First message for an exact nested path, e.g. "address.city". */
+  issue(path: string): string | undefined {
+    return this.details?.issues?.find((issue) => issue.path === path)?.message;
   }
 }
 

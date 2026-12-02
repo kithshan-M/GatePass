@@ -10,6 +10,17 @@
   --danger-bg: #fef2f2;
   --success: #047857;
   --radius: 8px;
+  --canvas: #fbfbfc;
+  --stage: #374151;
+  --stage-fg: #f9fafb;
+  --accessible: #0369a1;
+  /* Section colours, chosen to stay distinguishable next to each other. */
+  --sec-0: #6366f1;
+  --sec-1: #0d9488;
+  --sec-2: #d97706;
+  --sec-3: #db2777;
+  --sec-4: #65a30d;
+  --sec-5: #7c3aed;
   font-family:
     system-ui,
     -apple-system,
@@ -33,6 +44,16 @@
     --danger: #f87171;
     --danger-bg: #2a1215;
     --success: #34d399;
+    --canvas: #0f1520;
+    --stage: #cbd5e1;
+    --stage-fg: #0b0f17;
+    --accessible: #38bdf8;
+    --sec-0: #818cf8;
+    --sec-1: #2dd4bf;
+    --sec-2: #fbbf24;
+    --sec-3: #f472b6;
+    --sec-4: #a3e635;
+    --sec-5: #a78bfa;
   }
 }
 
@@ -339,4 +360,325 @@ input[aria-invalid='true'] {
     color: var(--muted);
     font-size: 0.9rem;
   }
+}
+
+/* ---------- Org navigation ---------- */
+
+.org-nav {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  margin: 1rem 0 1.5rem;
+}
+
+.org-nav a {
+  padding: 0.5rem 0.9rem;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.org-nav a.active {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.breadcrumb {
+  margin: 0 0 0.5rem;
+}
+
+.breadcrumb a {
+  text-decoration: none;
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.push-right {
+  margin-left: auto;
+}
+
+.button--danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+/* ---------- Seat map editor ---------- */
+
+.shell:has(.editor) {
+  max-width: 80rem;
+}
+
+.editor {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin: 1.5rem 0;
+}
+
+.editor-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.editor-toolbar-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.editor-hint {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  font: inherit;
+  font-size: 0.9rem;
+  background: transparent;
+  color: var(--fg);
+  border: none;
+  padding: 0.35rem 0.8rem;
+  cursor: pointer;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--border);
+}
+
+.segmented button.is-active {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.editor-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 19rem;
+  gap: 1rem;
+  align-items: start;
+}
+
+.editor-panel {
+  border-left: 1px solid var(--border);
+  padding-left: 1rem;
+}
+
+.panel-section h3 {
+  font-size: 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.editor-footer {
+  border-top: 1px solid var(--border);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+
+.editor-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.capacity {
+  margin: 0 0 0.5rem;
+}
+
+.issues {
+  color: var(--danger);
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+}
+
+.legend {
+  display: flex;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+@media (max-width: 900px) {
+  .editor-body {
+    grid-template-columns: 1fr;
+  }
+
+  .editor-panel {
+    border-left: none;
+    border-top: 1px solid var(--border);
+    padding: 1rem 0 0;
+  }
+}
+
+/* ---------- Seat map (SVG) ---------- */
+
+.seatmap {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  touch-action: none;
+  user-select: none;
+}
+
+.seatmap-bg {
+  fill: var(--canvas);
+}
+
+.seatmap-stage rect {
+  fill: var(--stage);
+}
+
+.seatmap-stage text {
+  fill: var(--stage-fg);
+  font-size: 16px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.seatmap-section {
+  --sec: var(--sec-0);
+  outline: none;
+}
+
+.seatmap-color-1 {
+  --sec: var(--sec-1);
+}
+.seatmap-color-2 {
+  --sec: var(--sec-2);
+}
+.seatmap-color-3 {
+  --sec: var(--sec-3);
+}
+.seatmap-color-4 {
+  --sec: var(--sec-4);
+}
+.seatmap-color-5 {
+  --sec: var(--sec-5);
+}
+
+.seatmap-section-hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2;
+}
+
+.seatmap--edit-select .seatmap-section {
+  cursor: grab;
+}
+
+.seatmap--edit-select .seatmap-section:hover .seatmap-section-hit {
+  stroke: var(--border);
+}
+
+.seatmap-section.is-selected .seatmap-section-hit,
+.seatmap-section:focus-visible .seatmap-section-hit {
+  stroke: var(--accent);
+  stroke-dasharray: 6 4;
+}
+
+.seatmap-section.is-invalid .seatmap-section-hit {
+  fill: color-mix(in srgb, var(--danger) 12%, transparent);
+  stroke: var(--danger);
+}
+
+.seatmap-section-label {
+  fill: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.seatmap-row-label {
+  fill: var(--muted);
+  font-size: 10px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.seatmap-ga {
+  fill: color-mix(in srgb, var(--sec) 22%, transparent);
+  stroke: var(--sec);
+  stroke-width: 2;
+}
+
+.seatmap-ga-label {
+  fill: var(--fg);
+  font-size: 13px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.seat--normal {
+  fill: var(--sec, var(--sec-0));
+}
+
+.seat--accessible {
+  fill: var(--surface);
+  stroke: var(--accessible);
+  stroke-width: 3;
+}
+
+.seat--removed {
+  fill: transparent;
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0.6;
+}
+
+.seatmap--edit-remove .seat,
+.seatmap--edit-accessible .seat {
+  cursor: pointer;
+}
+
+.seatmap--edit-remove .seat:hover,
+.seatmap--edit-accessible .seat:hover {
+  opacity: 0.7;
 }

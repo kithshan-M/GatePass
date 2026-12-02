@@ -8,6 +8,8 @@ import {
   updateOrgSchema,
 } from './orgs.schemas.js';
 import type { Actor, OrgsService } from './orgs.service.js';
+import { venuesRouter } from '../venues/venues.routes.js';
+import { VenuesService } from '../venues/venues.service.js';
 
 function actorOf(req: Parameters<RequestHandler>[0]): Actor {
   // requireOrgRole guarantees both are set on every route that calls this.
@@ -53,6 +55,8 @@ export function orgsRouter(orgs: OrgsService, authenticate: RequestHandler): Rou
     await orgs.removeMember(actorOf(req), userId);
     res.status(204).end();
   });
+
+  router.use('/:orgId/venues', requireOrgRole('staff'), venuesRouter(new VenuesService()));
 
   return router;
 }

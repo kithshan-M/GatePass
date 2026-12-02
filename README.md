@@ -18,9 +18,11 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased build plan.
 
 ```
 apps/
-  api/   Express API (src/, test/, Dockerfile)
-  web/   React single-page app (src/, Dockerfile, nginx.conf)
-docs/    Roadmap and design notes
+  api/       Express API (src/, test/, Dockerfile)
+  web/       React single-page app (src/, Dockerfile, nginx.conf)
+packages/
+  seatmap/   Seat map schema, geometry and validation, shared by api and web
+docs/        Roadmap and design notes
 ```
 
 ## Getting started
@@ -56,20 +58,26 @@ docker compose up --build          # web on http://localhost:8080, API on :4000
 
 All routes are under `/api/v1`. Authentication uses httpOnly cookies: a short-lived access token (`gp_access`, 15 min) and a rotating refresh token (`gp_refresh`, 7 days, sent only to `/api/v1/auth`). Errors always have the shape `{ "error": { "code", "message", "details?", "requestId" } }`.
 
-| Method | Path                           | Who                    | What                                               |
-| ------ | ------------------------------ | ---------------------- | -------------------------------------------------- |
-| POST   | `/auth/register`               | anyone                 | Create an account and sign in                      |
-| POST   | `/auth/login`                  | anyone                 | Sign in                                            |
-| POST   | `/auth/refresh`                | signed in              | Rotate the refresh token, issue a new access token |
-| POST   | `/auth/logout`                 | anyone                 | End this session                                   |
-| GET    | `/auth/me`                     | signed in              | Current user and their org memberships             |
-| POST   | `/orgs`                        | signed in              | Create an org (you become its owner)               |
-| GET    | `/orgs/:orgId`                 | staff+                 | Org details and your role                          |
-| PATCH  | `/orgs/:orgId`                 | admin+                 | Rename the org                                     |
-| GET    | `/orgs/:orgId/members`         | admin+                 | List members                                       |
-| POST   | `/orgs/:orgId/members`         | admin+                 | Add an existing user by email                      |
-| PATCH  | `/orgs/:orgId/members/:userId` | admin+                 | Change a role (only owners manage owners)          |
-| DELETE | `/orgs/:orgId/members/:userId` | staff+ (self) / admin+ | Leave, or remove a member                          |
+| Method | Path                                    | Who                    | What                                                                     |
+| ------ | --------------------------------------- | ---------------------- | ------------------------------------------------------------------------ |
+| POST   | `/auth/register`                        | anyone                 | Create an account and sign in                                            |
+| POST   | `/auth/login`                           | anyone                 | Sign in                                                                  |
+| POST   | `/auth/refresh`                         | signed in              | Rotate the refresh token, issue a new access token                       |
+| POST   | `/auth/logout`                          | anyone                 | End this session                                                         |
+| GET    | `/auth/me`                              | signed in              | Current user and their org memberships                                   |
+| POST   | `/orgs`                                 | signed in              | Create an org (you become its owner)                                     |
+| GET    | `/orgs/:orgId`                          | staff+                 | Org details and your role                                                |
+| PATCH  | `/orgs/:orgId`                          | admin+                 | Rename the org                                                           |
+| GET    | `/orgs/:orgId/members`                  | admin+                 | List members                                                             |
+| POST   | `/orgs/:orgId/members`                  | admin+                 | Add an existing user by email                                            |
+| PATCH  | `/orgs/:orgId/members/:userId`          | admin+                 | Change a role (only owners manage owners)                                |
+| DELETE | `/orgs/:orgId/members/:userId`          | staff+ (self) / admin+ | Leave, or remove a member                                                |
+| GET    | `/orgs/:orgId/venues`                   | staff+                 | List venues with capacity summaries                                      |
+| POST   | `/orgs/:orgId/venues`                   | admin+                 | Create a venue (optionally with a seat map)                              |
+| GET    | `/orgs/:orgId/venues/:venueId`          | staff+                 | Venue with its full seat map                                             |
+| PATCH  | `/orgs/:orgId/venues/:venueId`          | admin+                 | Update name, address or time zone                                        |
+| PUT    | `/orgs/:orgId/venues/:venueId/seat-map` | admin+                 | Replace the seat map; send `expectedVersion`, 409 if someone saved first |
+| DELETE | `/orgs/:orgId/venues/:venueId`          | admin+                 | Delete a venue                                                           |
 
 Health checks (outside `/api/v1`):
 
@@ -86,6 +94,16 @@ An organization is a tenant. A user can belong to many organizations with a diff
 
 An org always keeps at least one owner. Non-members get `404` for an org's routes so org ids can't be probed.
 Tenant-owned models use the `tenantScoped` plugin ([apps/api/src/lib/tenantScope.ts](apps/api/src/lib/tenantScope.ts)), which rejects any query that doesn't filter by `orgId`.
+
+### Seat maps
+
+A seat map is stored as section definitions, not individual seats. A seated section is a grid (`rows` × `seatsPerRow`, row-label style, numbering direction) plus its exceptions (`removedSeats`, `accessibleSeats`). A general-admission section is an area with a `capacity`.
+
+`@gatepass/seatmap` expands sections into seats and enforces the layout rules: unique ids and names, everything inside the canvas, no overlaps with each other or the stage, and at most 50,000 seats. The API validates every save with it, and the web editor uses the same code for live feedback.
+
+Every seat has a stable id, `<sectionId>/<row>-<number>` (e.g. `stalls/B-12`). Section ids never change once created, so seat ids stay valid when a section is renamed.
+
+The shared package compiles to `packages/seatmap/dist`, which `npm install` builds automatically. If you change it while the dev servers are running, also run `npm run dev -w @gatepass/seatmap` to rebuild on save.
 
 ### Tests
 

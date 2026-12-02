@@ -4,6 +4,7 @@ import { ApiError, api } from '../api/client';
 import { ROLES, type Member, type Org, type Role } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Field } from '../components/Field';
+import { OrgNav } from '../components/OrgNav';
 import { useFormError } from '../components/useFormError';
 
 const isManager = (role: Role) => role === 'owner' || role === 'admin';
@@ -105,6 +106,8 @@ export function OrgPage() {
           Leave organization
         </button>
       </div>
+
+      <OrgNav orgId={orgId} orgName={org.name} />
 
       {actionError && (
         <p className="alert" role="alert">

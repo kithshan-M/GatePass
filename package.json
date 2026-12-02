@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Multi-tenant event ticketing and booking platform",
   "workspaces": [
+    "packages/*",
     "apps/*"
   ],
   "engines": {
@@ -14,11 +15,13 @@
     "dev:api": "npm run dev -w @gatepass/api",
     "dev:web": "npm run dev -w @gatepass/web",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
+    "test": "npm run build:packages && npm run test --workspaces --if-present",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "build:packages": "npm run build --workspace=packages --if-present",
+    "postinstall": "npm run build:packages"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

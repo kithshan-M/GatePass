@@ -9,6 +9,7 @@ export function useFormError() {
     setError,
     clear: () => setError(null),
     field: (name: string) => apiError?.fieldError(name),
+    issue: (path: string) => apiError?.issue(path),
     /** A form-level message, unless the error is already shown next to fields. */
     message:
       error === null
