@@ -28,12 +28,27 @@ const NO_REFRESH = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/
 
 /**
  * The API sets a readable `gp_session` cookie alongside the httpOnly auth
- * cookies. Without it there is no session to check or refresh, so we skip
- * those requests (and their 401s) entirely.
+ * cookies, holding when the access token expires (epoch ms). Without it there
+ * is no session, so we skip auth requests (and their 401s) entirely. With it,
+ * we renew the session shortly before the token expires.
  */
-export function hasSessionHint(): boolean {
-  return document.cookie.split(';').some((c) => c.trim().startsWith('gp_session='));
+function accessExpiresAt(): number | null {
+  const cookie = document.cookie
+    .split(';')
+    .map((c) => c.trim())
+    .find((c) => c.startsWith('gp_session='));
+  if (cookie === undefined) return null;
+  // Older sessions stored "1": treat as already expired, so they renew once.
+  const value = Number(cookie.slice('gp_session='.length));
+  return Number.isFinite(value) && value > 1 ? value : 0;
 }
+
+export function hasSessionHint(): boolean {
+  return accessExpiresAt() !== null;
+}
+
+/** Renew this long before the access token expires, to allow for clock drift. */
+const RENEW_MARGIN_MS = 30_000;
 
 let refreshInFlight: Promise<boolean> | null = null;
 
@@ -65,7 +80,14 @@ export async function api<T>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   };
 
+  if (!NO_REFRESH.has(path)) {
+    const expiresAt = accessExpiresAt();
+    // Renew before the request rather than after a 401.
+    if (expiresAt !== null && expiresAt - RENEW_MARGIN_MS <= Date.now()) await refreshSession();
+  }
+
   let res = await send(path, init);
+  // Fallback if the token expired anyway (e.g. the device clock is off).
   if (res.status === 401 && !NO_REFRESH.has(path) && hasSessionHint() && (await refreshSession())) {
     res = await send(path, init);
   }

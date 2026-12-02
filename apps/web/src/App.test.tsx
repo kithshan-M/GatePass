@@ -30,7 +30,7 @@ describe('App routing', () => {
   });
 
   it('sends visitors with an expired session to sign in', async () => {
-    document.cookie = 'gp_session=1; path=/';
+    document.cookie = `gp_session=${Date.now() + 600_000}; path=/`;
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => json(401, { error: { code: 'UNAUTHORIZED' } })),
@@ -40,7 +40,7 @@ describe('App routing', () => {
   });
 
   it('shows a signed-in user their organizations', async () => {
-    document.cookie = 'gp_session=1; path=/';
+    document.cookie = `gp_session=${Date.now() + 600_000}; path=/`;
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>

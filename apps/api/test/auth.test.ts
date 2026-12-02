@@ -24,7 +24,10 @@ describe('POST /auth/register', () => {
       expect.arrayContaining(['httponly', 'samesite=lax', 'path=/api/v1/auth']),
     );
     // The session hint is readable by the web app and carries no secret.
-    expect(cookies.gp_session?.value).toBe('1');
+    // Holds only when the access token expires, so the app can renew it in time.
+    const accessExpiresAt = Number(cookies.gp_session?.value);
+    expect(accessExpiresAt - Date.now()).toBeGreaterThan(890_000);
+    expect(accessExpiresAt - Date.now()).toBeLessThanOrEqual(900_000);
     expect(cookies.gp_session?.attrs).toEqual(expect.arrayContaining(['path=/', 'samesite=lax']));
     expect(cookies.gp_session?.attrs).not.toContain('httponly');
   });

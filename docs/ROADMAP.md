@@ -8,7 +8,7 @@ Each phase ends in a working, tested, mergeable state. Phases build on each othe
 | 1   | ✅ **Auth & multi-tenancy**  | Users, organizations (tenants), memberships with roles (`owner`, `admin`, `staff`), JWT access + rotating refresh tokens, tenant-scoped data access, RBAC middleware |
 | 2   | ✅ **Venues & seat maps**    | Venue model, seat map schema (sections → rows → seats, plus general-admission zones), organizer seat-map editor in the web app                                       |
 | 3   | ✅ **Events & ticket tiers** | Event lifecycle (`draft → published → on_sale → ended / cancelled`), price tiers mapped to sections, public event catalog with search and pagination                 |
-| 4   | **Real-time seat holds**     | Seat holds in Redis with TTL via atomic Lua scripts, Socket.IO broadcasts of seat state per event, hold expiry, oversell protection                                  |
+| 4   | ✅ **Real-time seat holds**  | Seat holds in Redis with TTL via atomic Lua scripts, Socket.IO broadcasts of seat state per event, hold expiry, oversell protection                                  |
 | 5   | **Checkout & payments**      | Order state machine, Stripe PaymentIntents, signed webhooks, idempotency keys, BullMQ jobs (release expired holds, finalize orders)                                  |
 | 6   | **Tickets & QR delivery**    | Ticket issuance, signed QR payloads, email delivery job, attendee "My tickets" page                                                                                  |
 | 7   | **Check-in**                 | Staff scanner (camera QR scan in the browser), atomic validation, duplicate-scan protection, live check-in counts                                                    |

@@ -11,10 +11,13 @@ const clearHint = () => {
   document.cookie = 'gp_session=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
 };
 
-// Most tests act as a browser that has (or had) a session.
-beforeEach(() => {
-  document.cookie = 'gp_session=1; path=/';
-});
+/** The hint cookie holds when the access token expires. */
+const setHint = (accessExpiresAt: number) => {
+  document.cookie = `gp_session=${accessExpiresAt}; path=/`;
+};
+
+// Most tests act as a browser with a session whose access token is still valid.
+beforeEach(() => setHint(Date.now() + 10 * 60_000));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -22,6 +25,42 @@ afterEach(() => {
 });
 
 describe('api client', () => {
+  it('renews an expiring session before the request, so it never gets a 401', async () => {
+    setHint(Date.now() + 5_000);
+    let authed = false;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/v1/auth/refresh') {
+        authed = true;
+        return json(200, {});
+      }
+      return authed ? json(200, { ok: true }) : json(401, {});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api('/auth/me')).resolves.toEqual({ ok: true });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/auth/refresh',
+      '/api/v1/auth/me',
+    ]);
+  });
+
+  it('renews once for many requests made at the same time', async () => {
+    setHint(Date.now() - 1_000);
+    const fetchMock = vi.fn(async (_url: string) => json(200, {}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await Promise.all([api('/a'), api('/b'), api('/auth/me')]);
+    const refreshes = fetchMock.mock.calls.filter(([url]) => url === '/api/v1/auth/refresh');
+    expect(refreshes).toHaveLength(1);
+  });
+
+  it('does not renew a token that is still valid', async () => {
+    const fetchMock = vi.fn(async (_url: string) => json(200, {}));
+    vi.stubGlobal('fetch', fetchMock);
+    await api('/auth/me');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/me']);
+  });
+
   it('does not try to refresh when there is no session hint', async () => {
     clearHint();
     const fetchMock = vi.fn(async () => json(401, { error: { code: 'UNAUTHORIZED' } }));

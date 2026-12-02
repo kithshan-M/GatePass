@@ -4,9 +4,11 @@ import type { IssuedTokens } from './auth.service.js';
 export const ACCESS_COOKIE = 'gp_access';
 export const REFRESH_COOKIE = 'gp_refresh';
 /**
- * Readable by JavaScript and holds no secret, only "1". It tells the web app a
- * session may exist, so signed-out visitors don't trigger a /auth/me + refresh
- * round trip (and two 401s) on every page load. Authorization never relies on it.
+ * Readable by JavaScript and holds no secret: only when the current access
+ * token expires (epoch ms). It tells the web app that a session exists (so
+ * signed-out visitors make no auth requests) and when to renew it (so the app
+ * refreshes before the token expires instead of after a 401). Authorization
+ * never relies on it.
  */
 export const SESSION_HINT_COOKIE = 'gp_session';
 /** The refresh token is only ever sent to the auth endpoints that need it. */
@@ -36,7 +38,7 @@ export function setAuthCookies(
     path: REFRESH_PATH,
     expires: tokens.refreshExpiresAt,
   });
-  res.cookie(SESSION_HINT_COOKIE, '1', {
+  res.cookie(SESSION_HINT_COOKIE, String(Date.now() + settings.accessTtlSeconds * 1000), {
     ...base(settings),
     httpOnly: false,
     path: '/',
