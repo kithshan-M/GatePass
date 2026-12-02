@@ -3,7 +3,7 @@
 Each phase ends in a working, tested, mergeable state. Phases build on each other in order.
 
 | #   | Phase                        | Outcome                                                                                                                                                              |
-| --- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ---- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | ✅ **Foundation**            | Monorepo, TypeScript tooling, API skeleton (config, logging, errors, health checks), web skeleton, Docker Compose (Mongo + Redis), tests, CI                         |
 | 1   | ✅ **Auth & multi-tenancy**  | Users, organizations (tenants), memberships with roles (`owner`, `admin`, `staff`), JWT access + rotating refresh tokens, tenant-scoped data access, RBAC middleware |
 | 2   | ✅ **Venues & seat maps**    | Venue model, seat map schema (sections → rows → seats, plus general-admission zones), organizer seat-map editor in the web app                                       |
