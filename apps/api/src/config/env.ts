@@ -12,7 +12,7 @@ const envSchema = z
     MONGO_URI: z
       .url({ protocol: /^mongodb(\+srv)?$/ })
       .default('mongodb://localhost:27017/gatepass'),
-    REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6379'),
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6380'),
     CORS_ORIGINS: z
       .string()
       .default('http://localhost:5173')
