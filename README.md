@@ -6,13 +6,13 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased build plan.
 
 ## Stack
 
-| Layer    | Tech                                                            |
-| -------- | --------------------------------------------------------------- |
-| API      | Node.js 20, TypeScript, Express 5, Mongoose, ioredis, Zod, Pino |
-| Web      | React 19, Vite, TypeScript                                      |
-| Data     | MongoDB 7, Redis 7                                              |
-| Tests    | Vitest, Supertest, Testing Library                              |
-| Delivery | Docker, Docker Compose, GitHub Actions                          |
+| Layer    | Tech                                                                  |
+| -------- | --------------------------------------------------------------------- |
+| API      | Node.js 20, TypeScript, Express 5, Mongoose, ioredis, Zod, Pino, jose |
+| Web      | React 19, React Router, Vite, TypeScript                              |
+| Data     | MongoDB 7, Redis 7                                                    |
+| Tests    | Vitest, Supertest, Testing Library                                    |
+| Delivery | Docker, Docker Compose, GitHub Actions                                |
 
 ## Repository layout
 
@@ -52,7 +52,41 @@ docker compose up --build          # web on http://localhost:8080, API on :4000
 | `npm run build`     | Production builds                    |
 | `npm run format`    | Format with Prettier                 |
 
-## API health
+## API
+
+All routes are under `/api/v1`. Authentication uses httpOnly cookies: a short-lived access token (`gp_access`, 15 min) and a rotating refresh token (`gp_refresh`, 7 days, sent only to `/api/v1/auth`). Errors always have the shape `{ "error": { "code", "message", "details?", "requestId" } }`.
+
+| Method | Path                           | Who                    | What                                               |
+| ------ | ------------------------------ | ---------------------- | -------------------------------------------------- |
+| POST   | `/auth/register`               | anyone                 | Create an account and sign in                      |
+| POST   | `/auth/login`                  | anyone                 | Sign in                                            |
+| POST   | `/auth/refresh`                | signed in              | Rotate the refresh token, issue a new access token |
+| POST   | `/auth/logout`                 | anyone                 | End this session                                   |
+| GET    | `/auth/me`                     | signed in              | Current user and their org memberships             |
+| POST   | `/orgs`                        | signed in              | Create an org (you become its owner)               |
+| GET    | `/orgs/:orgId`                 | staff+                 | Org details and your role                          |
+| PATCH  | `/orgs/:orgId`                 | admin+                 | Rename the org                                     |
+| GET    | `/orgs/:orgId/members`         | admin+                 | List members                                       |
+| POST   | `/orgs/:orgId/members`         | admin+                 | Add an existing user by email                      |
+| PATCH  | `/orgs/:orgId/members/:userId` | admin+                 | Change a role (only owners manage owners)          |
+| DELETE | `/orgs/:orgId/members/:userId` | staff+ (self) / admin+ | Leave, or remove a member                          |
+
+Health checks (outside `/api/v1`):
 
 - `GET /health/live` — process is running
 - `GET /health/ready` — MongoDB and Redis are reachable (503 otherwise)
+
+### Roles and tenancy
+
+An organization is a tenant. A user can belong to many organizations with a different role in each:
+
+- **owner** — everything, including managing other owners
+- **admin** — manage the org and non-owner members (and, in later phases, venues and events)
+- **staff** — day-of-event work such as check-in
+
+An org always keeps at least one owner. Non-members get `404` for an org's routes so org ids can't be probed.
+Tenant-owned models use the `tenantScoped` plugin ([apps/api/src/lib/tenantScope.ts](apps/api/src/lib/tenantScope.ts)), which rejects any query that doesn't filter by `orgId`.
+
+### Tests
+
+API tests run against an in-memory MongoDB (`mongodb-memory-server`). The first run downloads a MongoDB binary, which can take a few minutes.

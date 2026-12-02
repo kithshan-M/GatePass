@@ -24,7 +24,7 @@ async function main(): Promise<void> {
 
   const app = createApp({
     logger,
-    corsOrigins: config.CORS_ORIGINS,
+    config,
     healthChecks: {
       mongo: pingMongo,
       redis: () => pingRedis(redis),

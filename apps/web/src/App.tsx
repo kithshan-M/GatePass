@@ -1,27 +1,41 @@
-import { useEffect, useState } from 'react';
-
-type ApiStatus = 'checking' | 'online' | 'offline';
+import { Route, Routes } from 'react-router';
+import { AuthProvider } from './auth/AuthContext';
+import { RequireAuth } from './auth/RequireAuth';
+import { Layout } from './components/Layout';
+import { HomePage } from './pages/HomePage';
+import { LoginPage } from './pages/LoginPage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { OrgPage } from './pages/OrgPage';
+import { OrgsPage } from './pages/OrgsPage';
+import { RegisterPage } from './pages/RegisterPage';
 
 export function App() {
-  const [status, setStatus] = useState<ApiStatus>('checking');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/health/ready', { signal: controller.signal })
-      .then((res) => setStatus(res.ok ? 'online' : 'offline'))
-      .catch((err: unknown) => {
-        if (!(err instanceof DOMException && err.name === 'AbortError')) setStatus('offline');
-      });
-    return () => controller.abort();
-  }, []);
-
   return (
-    <main className="shell">
-      <h1>GatePass</h1>
-      <p>Event ticketing, real-time seat booking and QR check-in.</p>
-      <p className={`status status--${status}`} role="status">
-        API: {status}
-      </p>
-    </main>
+    <AuthProvider>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<HomePage />} />
+          <Route path="login" element={<LoginPage />} />
+          <Route path="register" element={<RegisterPage />} />
+          <Route
+            path="orgs"
+            element={
+              <RequireAuth>
+                <OrgsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orgs/:orgId"
+            element={
+              <RequireAuth>
+                <OrgPage />
+              </RequireAuth>
+            }
+          />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </AuthProvider>
   );
 }

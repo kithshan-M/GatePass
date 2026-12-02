@@ -1,39 +1,69 @@
 import express, { type Express } from 'express';
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
+import type { Config } from './config/env.js';
 import type { Logger } from './lib/logger.js';
-import { genRequestId } from './middleware/requestId.js';
+import { createAuthenticate } from './middleware/authenticate.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { originCheck } from './middleware/originCheck.js';
+import { genRequestId } from './middleware/requestId.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import { createAccessTokenSigner } from './modules/auth/tokens.js';
+import { orgsRouter } from './modules/orgs/orgs.routes.js';
+import { OrgsService } from './modules/orgs/orgs.service.js';
 import { healthRouter, type HealthCheck } from './routes/health.js';
+
+export type AppConfig = Pick<
+  Config,
+  | 'CORS_ORIGINS'
+  | 'JWT_ACCESS_SECRET'
+  | 'ACCESS_TOKEN_TTL_SECONDS'
+  | 'REFRESH_TOKEN_TTL_DAYS'
+  | 'COOKIE_SECURE'
+>;
 
 export interface AppDependencies {
   logger: Logger;
-  corsOrigins: string[];
+  config: AppConfig;
   healthChecks: Record<string, HealthCheck>;
 }
 
 /**
  * Builds the Express app from injected dependencies so it can be exercised
- * in tests without real databases or a listening socket.
+ * in tests without a listening socket.
  */
-export function createApp(deps: AppDependencies): Express {
+export function createApp({ logger, config, healthChecks }: AppDependencies): Express {
+  const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
+  const authenticate = createAuthenticate(signer);
+  const authService = new AuthService(signer, config.REFRESH_TOKEN_TTL_DAYS, logger);
+  const cookieSettings = {
+    secure: config.COOKIE_SECURE,
+    accessTtlSeconds: config.ACCESS_TOKEN_TTL_SECONDS,
+  };
+
   const app = express();
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  app.use(pinoHttp({ logger: deps.logger, genReqId: genRequestId }));
+  app.use(pinoHttp({ logger, genReqId: genRequestId }));
   app.use(helmet());
-  app.use(cors({ origin: deps.corsOrigins, credentials: true }));
+  app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
   app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
 
-  app.use('/health', healthRouter(deps.healthChecks));
+  app.use('/health', healthRouter(healthChecks));
 
   const api = express.Router();
+  api.use(originCheck(config.CORS_ORIGINS));
   api.get('/', (_req, res) => {
     res.json({ name: 'GatePass API', version: 'v1' });
   });
+  api.use('/auth', authRouter(authService, cookieSettings, authenticate));
+  api.use('/orgs', orgsRouter(new OrgsService(), authenticate));
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

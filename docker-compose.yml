@@ -38,6 +38,10 @@ services:
       MONGO_URI: mongodb://mongo:27017/gatepass
       REDIS_URL: redis://redis:6379
       CORS_ORIGINS: http://localhost:8080
+      # Development-only secret. Use a real secret (openssl rand -base64 48) anywhere else.
+      JWT_ACCESS_SECRET: compose-dev-secret-change-me-0123456789abcdef
+      # The local stack is served over plain HTTP.
+      COOKIE_SECURE: 'false'
     ports:
       - '4000:4000'
     depends_on:

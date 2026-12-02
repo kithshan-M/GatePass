@@ -1,0 +1,58 @@
+import { Router, type RequestHandler } from 'express';
+import { requireOrgRole } from '../../middleware/requireOrgRole.js';
+import {
+  addMemberSchema,
+  changeRoleSchema,
+  createOrgSchema,
+  memberParamsSchema,
+  updateOrgSchema,
+} from './orgs.schemas.js';
+import type { Actor, OrgsService } from './orgs.service.js';
+
+function actorOf(req: Parameters<RequestHandler>[0]): Actor {
+  // requireOrgRole guarantees both are set on every route that calls this.
+  return { userId: req.auth!.userId, orgId: req.tenant!.orgId, role: req.tenant!.role };
+}
+
+export function orgsRouter(orgs: OrgsService, authenticate: RequestHandler): Router {
+  const router = Router();
+  router.use(authenticate);
+
+  router.post('/', async (req, res) => {
+    const input = createOrgSchema.parse(req.body);
+    res.status(201).json(await orgs.create(req.auth!.userId, input));
+  });
+
+  router.get('/:orgId', requireOrgRole('staff'), async (req, res) => {
+    res.json({ org: await orgs.get(req.tenant!.orgId), role: req.tenant!.role });
+  });
+
+  router.patch('/:orgId', requireOrgRole('admin'), async (req, res) => {
+    const input = updateOrgSchema.parse(req.body);
+    res.json({ org: await orgs.update(req.tenant!.orgId, input) });
+  });
+
+  router.get('/:orgId/members', requireOrgRole('admin'), async (req, res) => {
+    res.json({ members: await orgs.listMembers(req.tenant!.orgId) });
+  });
+
+  router.post('/:orgId/members', requireOrgRole('admin'), async (req, res) => {
+    const input = addMemberSchema.parse(req.body);
+    res.status(201).json({ member: await orgs.addMember(actorOf(req), input) });
+  });
+
+  router.patch('/:orgId/members/:userId', requireOrgRole('admin'), async (req, res) => {
+    const { userId } = memberParamsSchema.parse(req.params);
+    const { role } = changeRoleSchema.parse(req.body);
+    res.json({ member: await orgs.changeRole(actorOf(req), userId, role) });
+  });
+
+  // Staff may call this to leave; the service enforces who can remove whom.
+  router.delete('/:orgId/members/:userId', requireOrgRole('staff'), async (req, res) => {
+    const { userId } = memberParamsSchema.parse(req.params);
+    await orgs.removeMember(actorOf(req), userId);
+    res.status(204).end();
+  });
+
+  return router;
+}
