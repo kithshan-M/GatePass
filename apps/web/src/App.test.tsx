@@ -17,10 +17,20 @@ function renderAt(path: string) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  document.cookie = 'gp_session=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
 });
 
 describe('App routing', () => {
-  it('sends signed-out visitors from a protected page to sign in', async () => {
+  it('treats visitors without a session as signed out, without calling the API', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    renderAt('/orgs');
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends visitors with an expired session to sign in', async () => {
+    document.cookie = 'gp_session=1; path=/';
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => json(401, { error: { code: 'UNAUTHORIZED' } })),
@@ -30,6 +40,7 @@ describe('App routing', () => {
   });
 
   it('shows a signed-in user their organizations', async () => {
+    document.cookie = 'gp_session=1; path=/';
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api } from './client';
 
 const json = (status: number, body: unknown) =>
@@ -7,9 +7,30 @@ const json = (status: number, body: unknown) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
-afterEach(() => vi.unstubAllGlobals());
+const clearHint = () => {
+  document.cookie = 'gp_session=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+};
+
+// Most tests act as a browser that has (or had) a session.
+beforeEach(() => {
+  document.cookie = 'gp_session=1; path=/';
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearHint();
+});
 
 describe('api client', () => {
+  it('does not try to refresh when there is no session hint', async () => {
+    clearHint();
+    const fetchMock = vi.fn(async () => json(401, { error: { code: 'UNAUTHORIZED' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api('/orgs')).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes the session once on 401 and retries', async () => {
     let authed = false;
     const fetchMock = vi.fn(async (url: string) => {

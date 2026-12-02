@@ -26,6 +26,15 @@ export class ApiError extends Error {
 const BASE = '/api/v1';
 const NO_REFRESH = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout']);
 
+/**
+ * The API sets a readable `gp_session` cookie alongside the httpOnly auth
+ * cookies. Without it there is no session to check or refresh, so we skip
+ * those requests (and their 401s) entirely.
+ */
+export function hasSessionHint(): boolean {
+  return document.cookie.split(';').some((c) => c.trim().startsWith('gp_session='));
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
 /**
@@ -57,7 +66,7 @@ export async function api<T>(
   };
 
   let res = await send(path, init);
-  if (res.status === 401 && !NO_REFRESH.has(path) && (await refreshSession())) {
+  if (res.status === 401 && !NO_REFRESH.has(path) && hasSessionHint() && (await refreshSession())) {
     res = await send(path, init);
   }
 

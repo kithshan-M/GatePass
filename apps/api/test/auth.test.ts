@@ -23,6 +23,10 @@ describe('POST /auth/register', () => {
     expect(cookies.gp_refresh?.attrs).toEqual(
       expect.arrayContaining(['httponly', 'samesite=lax', 'path=/api/v1/auth']),
     );
+    // The session hint is readable by the web app and carries no secret.
+    expect(cookies.gp_session?.value).toBe('1');
+    expect(cookies.gp_session?.attrs).toEqual(expect.arrayContaining(['path=/', 'samesite=lax']));
+    expect(cookies.gp_session?.attrs).not.toContain('httponly');
   });
 
   it('rejects a duplicate email regardless of case', async () => {
@@ -156,6 +160,7 @@ describe('POST /auth/logout', () => {
     const { agent } = await signUp(app, 'ada@example.com');
     const res = await agent.post(`${api}/logout`);
     expect(res.status).toBe(204);
+    expect(parseSetCookie(res.headers['set-cookie']).gp_session?.value).toBe('');
     expect(await SessionModel.countDocuments({ revokedAt: null })).toBe(0);
     expect((await agent.get(`${api}/me`)).status).toBe(401);
     expect((await agent.post(`${api}/refresh`)).status).toBe(401);

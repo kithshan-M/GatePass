@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiError, api } from '../api/client';
+import { ApiError, api, hasSessionHint } from '../api/client';
 import type { Me } from '../api/types';
 
 type AuthState =
@@ -23,6 +23,8 @@ interface AuthContextValue {
 }
 
 async function fetchAuthState(): Promise<AuthState> {
+  // Signed-out visitors: nothing to ask the API, so no 401s in the console.
+  if (!hasSessionHint()) return { status: 'anonymous' };
   try {
     return { status: 'authenticated', ...(await api<Me>('/auth/me')) };
   } catch (err) {
