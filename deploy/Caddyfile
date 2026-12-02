@@ -1,0 +1,27 @@
+{
+	# Let's Encrypt sends certificate expiry warnings here.
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Browsers only ever use HTTPS for this site from now on.
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	# Don't advertise the software behind the site.
+	header -Server
+
+	# The API, health checks and live updates (WebSockets) go straight to the
+	# API, so it sees the visitor's real address for rate limiting
+	# (TRUST_PROXY=1: Caddy is the one proxy in front of it).
+	# /metrics is deliberately not routed: it is never public.
+	@api path /api/* /socket.io/* /health/*
+	handle @api {
+		reverse_proxy api:4000
+	}
+
+	# Everything else is the web app.
+	handle {
+		reverse_proxy web:80
+	}
+}

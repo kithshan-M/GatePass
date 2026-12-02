@@ -67,6 +67,14 @@ jobs:
           headers=$(curl --fail --silent --show-error --head http://localhost:8080/)
           echo "$headers" | grep -qi "^content-security-policy: .*frame-ancestors 'none'"
           echo "$headers" | grep -qi '^x-content-type-options: nosniff'
+      - name: Deployment files are valid (deploy/)
+        run: |
+          cp deploy/.env.example deploy/.env
+          docker compose -f deploy/compose.yml --profile mongo config --quiet
+          rm deploy/.env
+          docker run --rm -e DOMAIN=tickets.example.com -e ACME_EMAIL=ops@example.com \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.10 caddy validate --config /etc/caddy/Caddyfile
       - name: Logs on failure
         if: failure()
         run: docker compose --profile full logs

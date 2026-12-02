@@ -24,6 +24,7 @@ packages/
   seatmap/   Seat map schema, geometry and validation, shared by api and web
 e2e/         Playwright end-to-end tests (a real browser against the Docker stack)
 load/        k6 load test of the booking path
+deploy/      Production Docker Compose + Caddy for a single server
 docs/        Roadmap and design notes
 ```
 
@@ -327,4 +328,6 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull req
 | `ghcr.io/<owner>/<repo>-api` (API and worker) | `sha-<commit>`, `main`, `latest`; `1.2.3` and `1.2` from tag `v1.2.3` |
 | `ghcr.io/<owner>/<repo>-web`                  | same                                                                  |
 
-Each image carries build provenance and an SBOM. Deploy by pinning the `sha-` tag (or a version) in your environment and pulling; the worker runs the API image with `node apps/api/dist/worker.js`. In production set `NODE_ENV=production` and real secrets (`JWT_ACCESS_SECRET`, `TICKET_SIGNING_SECRET`, `STRIPE_*`, `SMTP_URL`), `TRUST_PROXY` to match your proxies, and `METRICS_TOKEN` if you scrape metrics.
+Each image carries build provenance and an SBOM.
+
+**Deploying to a server:** [deploy/](deploy/) has a ready-to-use Docker Compose setup for a single server, with Caddy for automatic HTTPS, plus a [step-by-step guide](deploy/README.md) covering first deployment, updates, rollbacks and backups. CI validates those files on every run.
