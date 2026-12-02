@@ -6,13 +6,13 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased build plan.
 
 ## Stack
 
-| Layer    | Tech                                                                  |
-| -------- | --------------------------------------------------------------------- |
-| API      | Node.js 20, TypeScript, Express 5, Mongoose, ioredis, Zod, Pino, jose |
-| Web      | React 19, React Router, Vite, TypeScript                              |
-| Data     | MongoDB 7, Redis 7                                                    |
-| Tests    | Vitest, Supertest, Testing Library                                    |
-| Delivery | Docker, Docker Compose, GitHub Actions                                |
+| Layer    | Tech                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------- |
+| API      | Node.js 20, TypeScript, Express 5, Mongoose, ioredis, BullMQ, Socket.IO, Zod, Pino, prom-client |
+| Web      | React 19, React Router, Vite, TypeScript                                                        |
+| Data     | MongoDB 7, Redis 7                                                                              |
+| Tests    | Vitest, Supertest, Testing Library, Playwright (end-to-end), k6 (load)                          |
+| Delivery | Docker, Docker Compose, GitHub Actions, GitHub Container Registry                               |
 
 ## Repository layout
 
@@ -22,6 +22,8 @@ apps/
   web/       React single-page app (src/, Dockerfile, nginx.conf)
 packages/
   seatmap/   Seat map schema, geometry and validation, shared by api and web
+e2e/         Playwright end-to-end tests (a real browser against the Docker stack)
+load/        k6 load test of the booking path
 docs/        Roadmap and design notes
 ```
 
@@ -46,13 +48,14 @@ docker compose --profile full up --build   # web on http://localhost:8080, API o
 
 ## Scripts
 
-| Command             | What it does                         |
-| ------------------- | ------------------------------------ |
-| `npm test`          | Run all workspace tests              |
-| `npm run lint`      | ESLint across the repo               |
-| `npm run typecheck` | TypeScript checks for all workspaces |
-| `npm run build`     | Production builds                    |
-| `npm run format`    | Format with Prettier                 |
+| Command             | What it does                                                             |
+| ------------------- | ------------------------------------------------------------------------ |
+| `npm test`          | Run all workspace tests                                                  |
+| `npm run lint`      | ESLint across the repo                                                   |
+| `npm run typecheck` | TypeScript checks for all workspaces                                     |
+| `npm run build`     | Production builds                                                        |
+| `npm run format`    | Format with Prettier                                                     |
+| `npm run test:e2e`  | Playwright end-to-end tests (needs a running stack, see [Tests](#tests)) |
 
 ## API
 
@@ -246,6 +249,82 @@ Admins and owners get a **Reports** tab: every event's sales, revenue and check-
 | GET    | `/orgs/:orgId/events/:eventId/attendees.csv`           | admin+ | Valid tickets as CSV                        |
 | POST   | `/orgs/:orgId/orders/:orderId/refund`                  | admin+ | Refund an order in full (`reason` required) |
 
+### Rate limits
+
+Limits are counted in Redis (a sliding window per key), so they hold across every API instance. A refused request gets `429` with a `Retry-After` header and a message saying how long to wait. If Redis is unreachable the limiter lets requests through rather than taking the API down with it.
+
+| Rule            | Limit         | Counted per                                                             |
+| --------------- | ------------- | ----------------------------------------------------------------------- |
+| Any API request | 1200 / minute | IP address                                                              |
+| Sign in         | 30 / 15 min   | IP address                                                              |
+| Sign in         | 10 / 15 min   | account (email), so one account can't be guessed at from many addresses |
+| Register        | 10 / hour     | IP address                                                              |
+| Token refresh   | 120 / 15 min  | IP address                                                              |
+| Event catalog   | 300 / minute  | IP address                                                              |
+| Seat holds      | 120 / minute  | user                                                                    |
+| Checkout        | 20 / minute   | user                                                                    |
+| Payments        | 30 / minute   | user                                                                    |
+| Check-in scans  | 600 / minute  | user                                                                    |
+
+Set `RATE_LIMITS=false` to turn them off (load tests do, since they register thousands of buyers from one address). Behind a reverse proxy the client address comes from `X-Forwarded-For`: `TRUST_PROXY` is the number of proxies in front of the API (`1` for the bundled nginx). Set it too high and clients can fake their address to dodge the limits.
+
+### Security
+
+- **Passwords** are hashed with scrypt at OWASP's cost (N=2^17). That is deliberately slow: one API instance hashes roughly 6 passwords a second, which caps sign-ups and sign-ins per instance during a rush. Scale out API instances for bigger on-sales rather than lowering the cost.
+- **Access tokens** are HS256 JWTs signed with synchronous HMAC. WebCrypto (which JWT libraries such as jose use) runs on Node's libuv threadpool, the same four threads that hash passwords; under a burst of sign-ins every seat hold waited seconds to verify its token. Signing inline brought hold latency under load from 8.8 s to 26 ms (p95).
+- **Logs** never contain passwords, tokens, cookies, `Set-Cookie` headers, Stripe signatures or payment client secrets (redacted by the logger, covered by a test).
+- **Free text** (names, titles, addresses) must be a single line: control characters are rejected.
+- **An organization always keeps an owner.** The owner count is updated atomically, so two admins demoting each other at the same moment can't both succeed.
+- **The web container** sends a Content-Security-Policy (scripts only from the app and Stripe, no inline scripts, no framing), `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` (camera only for the app itself, for the check-in scanner) and `Cross-Origin-Opener-Policy`, from [apps/web/security-headers.conf](apps/web/security-headers.conf). Add `Strict-Transport-Security` where TLS terminates.
+- **Dependencies** are audited in CI (`npm audit --audit-level=high`).
+
+### Observability
+
+- **Logs** are JSON (pino), one line per request with a request id that is also returned in error bodies.
+- **Metrics** in Prometheus format at `GET /metrics`, only when `METRICS_TOKEN` is set, and only with `Authorization: Bearer <token>` (otherwise 404). Scrape the API directly, not through the public web container.
+
+| Metric                                   | What                                                           |
+| ---------------------------------------- | -------------------------------------------------------------- |
+| `gatepass_http_request_duration_seconds` | Latency by method, route pattern (ids folded) and status class |
+| `gatepass_rate_limited_total`            | Refused requests by rule                                       |
+| `gatepass_orders_total`                  | Orders by outcome: paid, failed, expired, cancelled, refunded  |
+| `gatepass_checkin_scans_total`           | Scans by result: admitted, already checked in, invalid…        |
+| `gatepass_queue_jobs`                    | Background jobs by queue and state (waiting, active, failed…)  |
+| `gatepass_socket_clients`                | Connected live-update clients                                  |
+
+Plus Node's default process metrics (CPU, memory, event-loop lag, GC).
+
 ### Tests
 
 API tests run against an in-memory MongoDB (`mongodb-memory-server`). The first run downloads a MongoDB binary, which can take a few minutes.
+
+**End-to-end tests** run a real browser (Playwright, Chromium) through the whole journey: an organizer publishes an event, a buyer finds it, picks a seat while a second visitor watches it turn held and then sold live, pays, opens the ticket, and staff check it in at the door (a second scan is refused). Any browser error or Content-Security-Policy violation fails the test. They run against an isolated copy of the Docker stack with its own databases, so your development data is never touched:
+
+```bash
+docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full up -d --build --wait
+npx playwright install chromium    # once
+npm run test:e2e                   # against http://localhost:8180 (E2E_BASE_URL to change)
+docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full down -v
+```
+
+**Load test** ([load/booking.js](load/booking.js), k6): 150 buyers at once, most wanting the same front rows, each registering, holding seats (or standing places), checking out and paying. It fails if p95 latency exceeds 300 ms for holds or 800 ms for checkout and payment, if more than 1% of requests error, or if any seat is sold twice, any area oversold, or the report disagrees with the attendee list. Run it against the isolated stack with rate limits off:
+
+```bash
+RATE_LIMITS=false docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full up -d --build --wait
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8180 -v "$PWD/load:/load" grafana/k6:1.8.3 run /load/booking.js
+```
+
+(On Linux use `--network host` and leave `BASE_URL` at its default.) A recent run on a laptop: p95 26 ms to hold seats, 102 ms to check out and 106 ms to pay; 464 tickets sold with 982 seat collisions correctly refused, no seat sold twice.
+
+## Delivery
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull request and push: dependency audit, formatting, lint, typecheck, unit and integration tests, production builds, a Docker smoke test (health checks and security headers) and the Playwright suite against the Docker stack.
+
+**Images** are published to GitHub Container Registry once all of that passes, for pushes to `main` and version tags:
+
+| Image                                         | Tags                                                                  |
+| --------------------------------------------- | --------------------------------------------------------------------- |
+| `ghcr.io/<owner>/<repo>-api` (API and worker) | `sha-<commit>`, `main`, `latest`; `1.2.3` and `1.2` from tag `v1.2.3` |
+| `ghcr.io/<owner>/<repo>-web`                  | same                                                                  |
+
+Each image carries build provenance and an SBOM. Deploy by pinning the `sha-` tag (or a version) in your environment and pulling; the worker runs the API image with `node apps/api/dist/worker.js`. In production set `NODE_ENV=production` and real secrets (`JWT_ACCESS_SECRET`, `TICKET_SIGNING_SECRET`, `STRIPE_*`, `SMTP_URL`), `TRUST_PROXY` to match your proxies, and `METRICS_TOKEN` if you scrape metrics.

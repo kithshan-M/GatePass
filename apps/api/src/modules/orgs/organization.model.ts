@@ -6,6 +6,13 @@ const organizationSchema = new Schema(
     name: { type: String, required: true, trim: true, maxlength: 100 },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     createdBy: { type: Types.ObjectId, ref: 'User', required: true },
+    /**
+     * How many owners the organization has. Losing an owner first decrements
+     * this, conditionally on it staying at least 1, which is atomic, so two
+     * owners demoting each other at the same instant can't leave none.
+     * Missing on organizations created before it existed; filled in lazily.
+     */
+    ownerCount: { type: Number, min: 0 },
   },
   { timestamps: true },
 );

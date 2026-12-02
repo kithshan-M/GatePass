@@ -1,6 +1,7 @@
 import type { Config } from './config/env.js';
 import { BullJobs, createQueues, startWorkers } from './jobs/queues.js';
 import type { Logger } from './lib/logger.js';
+import type { Metrics } from './lib/metrics.js';
 import { createMailer } from './lib/mailer.js';
 import { connectMongo, disconnectMongo } from './lib/mongo.js';
 import { createRedis } from './lib/redis.js';
@@ -23,6 +24,7 @@ export async function createServices(
   config: Config,
   logger: Logger,
   broadcaster: SeatBroadcaster & CheckInBroadcaster,
+  metrics?: Metrics,
 ) {
   const redis = createRedis(config.REDIS_URL, logger);
   await Promise.all([
@@ -48,6 +50,7 @@ export async function createServices(
     provider,
     jobs,
     graceSeconds: config.CHECKOUT_GRACE_SECONDS,
+    metrics,
     logger,
   });
   const tokens = new TicketTokens(config.TICKET_SIGNING_SECRET);
@@ -61,10 +64,11 @@ export async function createServices(
   });
   logger.info({ provider: provider.name }, 'Payment provider ready');
 
-  const checkIn = new CheckInService({ tokens, broadcaster, logger });
+  const checkIn = new CheckInService({ tokens, broadcaster, logger, metrics });
 
   return {
     redis,
+    queues,
     checkIn,
     store,
     holds,

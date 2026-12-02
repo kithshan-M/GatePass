@@ -11,6 +11,17 @@ export const LIMITS = {
   gaCapacity: 100_000,
 } as const;
 
+/** Names and labels: one line, no control characters. */
+const singleLine = (min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .min(min)
+    .max(max)
+    // Matching control characters is the point of this pattern.
+    // eslint-disable-next-line no-control-regex
+    .refine((s) => !/[\u0000-\u001f\u007f-\u009f]/.test(s), 'must be a single line of text');
+
 const coord = z.number().int().min(0).max(LIMITS.canvas.max);
 const size = z.number().int().min(20).max(LIMITS.canvas.max);
 
@@ -24,7 +35,7 @@ export const seatKeySchema = z.string().regex(/^[A-Z0-9]{1,4}-\d{1,4}$/, 'invali
 
 const sectionBase = {
   id: sectionIdSchema,
-  name: z.string().trim().min(1).max(40),
+  name: singleLine(1, 40),
   x: coord,
   y: coord,
 };
@@ -67,7 +78,7 @@ export const stageSchema = z.object({
   y: coord,
   width: size,
   height: size,
-  label: z.string().trim().min(1).max(30).default('Stage'),
+  label: singleLine(1, 30).default('Stage'),
 });
 
 /** Structural schema only. `seatMapSchema` adds the layout rules. */

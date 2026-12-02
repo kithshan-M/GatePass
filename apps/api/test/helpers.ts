@@ -8,6 +8,7 @@ export const testConfig: AppConfig = {
   ACCESS_TOKEN_TTL_SECONDS: 900,
   REFRESH_TOKEN_TTL_DAYS: 7,
   COOKIE_SECURE: false,
+  TRUST_PROXY: 1,
 };
 
 /**

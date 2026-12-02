@@ -25,6 +25,8 @@ export function slugify(name: string): string {
   return base.length >= 3 ? base : `org-${base}`.replace(/-+$/, '');
 }
 
+const CHANGED = 'This membership was changed by someone else. Reload and try again.';
+
 export class OrgsService {
   async create(userId: string, input: { name: string; slug?: string }) {
     const org = await this.insertWithUniqueSlug(userId, input);
@@ -81,6 +83,7 @@ export class OrgsService {
         userId: user._id,
         role: input.role,
       });
+      if (input.role === 'owner') await this.gainOwner(actor.orgId);
       return {
         user: { id: user._id.toString(), email: user.email, name: user.name },
         role: membership.role,
@@ -98,10 +101,22 @@ export class OrgsService {
       throw new ForbiddenError('Only owners can grant or remove the owner role');
     }
     if (target.role === role) return { userId: targetUserId, role };
-    if (target.role === 'owner') await this.assertNotLastOwner(actor.orgId);
 
-    target.role = role;
-    await target.save();
+    if (target.role === 'owner') {
+      await this.loseOwner(actor.orgId, () =>
+        MembershipModel.updateOne(
+          { orgId: actor.orgId, _id: target._id, role: 'owner' },
+          { $set: { role } },
+        ).then((r) => r.modifiedCount === 1),
+      );
+    } else {
+      const changed = await MembershipModel.updateOne(
+        { orgId: actor.orgId, _id: target._id, role: target.role },
+        { $set: { role } },
+      );
+      if (changed.modifiedCount === 0) throw new ConflictError(CHANGED);
+      if (role === 'owner') await this.gainOwner(actor.orgId);
+    }
     return { userId: targetUserId, role };
   }
 
@@ -114,8 +129,15 @@ export class OrgsService {
         throw new ForbiddenError('Only owners can remove owners');
       }
     }
-    if (target.role === 'owner') await this.assertNotLastOwner(actor.orgId);
-    await MembershipModel.deleteOne({ orgId: actor.orgId, _id: target._id });
+    if (target.role === 'owner') {
+      await this.loseOwner(actor.orgId, () =>
+        MembershipModel.deleteOne({ orgId: actor.orgId, _id: target._id, role: 'owner' }).then(
+          (r) => r.deletedCount === 1,
+        ),
+      );
+    } else {
+      await MembershipModel.deleteOne({ orgId: actor.orgId, _id: target._id });
+    }
   }
 
   private async findMembership(orgId: string, userId: string) {
@@ -125,14 +147,43 @@ export class OrgsService {
   }
 
   /**
-   * Known limitation: two owners demoting each other at the same instant could
-   * both pass this check. Closing that gap needs a transaction (replica set),
-   * planned with the Phase 9 hardening work.
+   * Takes one owner away, keeping at least one. The counter is decremented
+   * first, conditionally on more than one owner remaining (atomic in MongoDB),
+   * and only then is the membership changed; if that change doesn't happen,
+   * the count is restored. Concurrent demotions can't both pass.
    */
-  private async assertNotLastOwner(orgId: string) {
-    const owners = await MembershipModel.countDocuments({ orgId, role: 'owner' });
-    if (owners <= 1) {
+  private async loseOwner(orgId: string, change: () => Promise<boolean>) {
+    await this.ensureOwnerCount(orgId);
+    const reserved = await OrganizationModel.updateOne(
+      { _id: orgId, ownerCount: { $gt: 1 } },
+      { $inc: { ownerCount: -1 } },
+    );
+    if (reserved.modifiedCount === 0) {
       throw new ConflictError('An organization must keep at least one owner');
+    }
+    let changed = false;
+    try {
+      changed = await change();
+    } finally {
+      if (!changed) await OrganizationModel.updateOne({ _id: orgId }, { $inc: { ownerCount: 1 } });
+    }
+    if (!changed) throw new ConflictError(CHANGED);
+  }
+
+  private async gainOwner(orgId: string) {
+    await this.ensureOwnerCount(orgId);
+    await OrganizationModel.updateOne({ _id: orgId }, { $inc: { ownerCount: 1 } });
+  }
+
+  /** Organizations from before the counter existed get it filled in once. */
+  private async ensureOwnerCount(orgId: string) {
+    const org = await OrganizationModel.findById(orgId).select({ ownerCount: 1 }).lean();
+    if (org && typeof org.ownerCount !== 'number') {
+      const owners = await MembershipModel.countDocuments({ orgId, role: 'owner' });
+      await OrganizationModel.updateOne(
+        { _id: orgId, ownerCount: { $exists: false } },
+        { $set: { ownerCount: owners } },
+      );
     }
   }
 
@@ -143,6 +194,7 @@ export class OrgsService {
           name: input.name,
           slug: input.slug,
           createdBy: userId,
+          ownerCount: 1,
         });
       } catch (err) {
         if (isDuplicateKeyError(err)) throw new ConflictError('That slug is already taken');
@@ -154,7 +206,13 @@ export class OrgsService {
     for (let attempt = 0; attempt < 5; attempt++) {
       const slug = attempt === 0 ? base : `${base}-${randomBytes(2).toString('hex')}`;
       try {
-        return await OrganizationModel.create({ name: input.name, slug, createdBy: userId });
+        // The creator becomes the first owner.
+        return await OrganizationModel.create({
+          name: input.name,
+          slug,
+          createdBy: userId,
+          ownerCount: 1,
+        });
       } catch (err) {
         if (!isDuplicateKeyError(err)) throw err;
       }

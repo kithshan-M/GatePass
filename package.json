@@ -6,7 +6,8 @@
   "description": "Multi-tenant event ticketing and booking platform",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "e2e"
   ],
   "engines": {
     "node": ">=20"
@@ -21,7 +22,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "build:packages": "npm run build --workspace=packages --if-present",
-    "postinstall": "npm run build:packages"
+    "postinstall": "npm run build:packages",
+    "test:e2e": "npm run test:e2e -w @gatepass/e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

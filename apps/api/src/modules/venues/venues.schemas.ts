@@ -1,6 +1,6 @@
 import { seatMapSchema } from '@gatepass/seatmap';
 import { z } from 'zod';
-import { objectId } from '../../lib/validation.js';
+import { objectId, singleLine } from '../../lib/validation.js';
 
 export function isValidTimeZone(tz: string): boolean {
   try {
@@ -20,9 +20,9 @@ const optionalText = (max: number) =>
     .optional();
 
 export const addressSchema = z.object({
-  line1: z.string().trim().min(1).max(200),
+  line1: singleLine(1, 200),
   line2: optionalText(200),
-  city: z.string().trim().min(1).max(100),
+  city: singleLine(1, 100),
   region: optionalText(100),
   postalCode: optionalText(20),
   country: z
@@ -35,14 +35,14 @@ export const addressSchema = z.object({
 const timezone = z.string().refine(isValidTimeZone, 'unknown time zone');
 
 export const createVenueSchema = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: singleLine(1, 100),
   address: addressSchema,
   timezone,
   seatMap: seatMapSchema.optional(),
 });
 
 export const updateVenueSchema = z
-  .object({ name: z.string().trim().min(1).max(100), address: addressSchema, timezone })
+  .object({ name: singleLine(1, 100), address: addressSchema, timezone })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'provide at least one field');
 

@@ -1,6 +1,7 @@
 import type { Types } from 'mongoose';
 import { AppError, NotFoundError } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
+import type { Metrics } from '../../lib/metrics.js';
 import { isDuplicateKeyError } from '../../lib/mongoErrors.js';
 import { EventModel } from '../events/event.model.js';
 import type { HoldStore } from '../holds/holdStore.js';
@@ -53,6 +54,7 @@ export class OrdersService {
       jobs: OrderJobs;
       graceSeconds: number;
       logger: Logger;
+      metrics?: Pick<Metrics, 'orders'>;
     },
   ) {}
 
@@ -293,6 +295,7 @@ export class OrdersService {
       );
       if (updated.modifiedCount === 1) {
         this.deps.logger.info({ orderId, reference: order.reference }, 'Order paid');
+        this.deps.metrics?.orders.inc({ outcome: 'paid' });
         try {
           await this.deps.jobs.issueTickets(orderId);
         } catch (err) {
@@ -413,6 +416,7 @@ export class OrdersService {
       this.deps.logger.error({ err, orderId }, 'Could not queue the refund email');
     });
     this.deps.logger.info({ orderId, reference: order.reference, reason }, 'Order refunded');
+    this.deps.metrics?.orders.inc({ outcome: 'refunded' });
     return toOrder(order);
   }
 
@@ -480,10 +484,11 @@ export class OrdersService {
         );
       }
     }
-    await OrderModel.updateOne(
+    const closed = await OrderModel.updateOne(
       { orgId: order.orgId, _id: order._id, status: 'pending_payment' },
       { $set: { status }, $unset: { 'payment.clientSecret': 1 } },
     );
+    if (closed.modifiedCount === 1) this.deps.metrics?.orders.inc({ outcome: status });
   }
 
   private async fail(order: StoredOrder, reason: keyof typeof FAILURE_MESSAGES) {
@@ -491,6 +496,7 @@ export class OrdersService {
       { orgId: order.orgId, _id: order._id, status: order.status },
       { $set: { status: 'failed', failureReason: reason }, $unset: { 'payment.clientSecret': 1 } },
     );
+    if (updated.modifiedCount === 1) this.deps.metrics?.orders.inc({ outcome: 'failed' });
     if (updated.modifiedCount === 0 || !order.payment.intentId) return;
     // Money was taken but no tickets can be issued: give it back.
     await this.deps.provider.refund(order.payment.intentId);

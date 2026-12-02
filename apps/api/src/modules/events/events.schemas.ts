@@ -1,6 +1,6 @@
 import { sectionIdSchema } from '@gatepass/seatmap';
 import { z } from 'zod';
-import { objectId } from '../../lib/validation.js';
+import { objectId, singleLine } from '../../lib/validation.js';
 import { CATEGORIES, EVENT_STATUSES } from './lifecycle.js';
 
 export function isValidCurrency(code: string): boolean {
@@ -17,7 +17,7 @@ const optionalInstant = instant.nullable().optional();
 
 export const tierSchema = z.object({
   id: sectionIdSchema,
-  name: z.string().trim().min(1).max(60),
+  name: singleLine(1, 60),
   description: z
     .string()
     .trim()
@@ -30,7 +30,7 @@ export const tierSchema = z.object({
 });
 
 const details = {
-  title: z.string().trim().min(1).max(120),
+  title: singleLine(1, 120),
   description: z.string().trim().max(5000),
   category: z.enum(CATEGORIES),
   startsAt: instant,

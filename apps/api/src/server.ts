@@ -5,6 +5,8 @@ import { createServices } from './bootstrap.js';
 import { loadConfig } from './config/env.js';
 import { createLogger } from './lib/logger.js';
 import { pingMongo } from './lib/mongo.js';
+import { Metrics } from './lib/metrics.js';
+import { RateLimiter } from './lib/rateLimit.js';
 import { pingRedis } from './lib/redis.js';
 import { createAccessTokenSigner } from './modules/auth/tokens.js';
 import { SocketBroadcaster, attachRealtime } from './realtime/socket.js';
@@ -17,7 +19,8 @@ async function main(): Promise<void> {
   });
 
   const broadcaster = new SocketBroadcaster();
-  const services = await createServices(config, logger, broadcaster);
+  const metrics = new Metrics();
+  const services = await createServices(config, logger, broadcaster, metrics);
   const { redis, holds, orders, provider, jobs } = services;
 
   const app = createApp({
@@ -32,6 +35,8 @@ async function main(): Promise<void> {
     payments: { provider, jobs },
     tickets: services.tickets,
     checkIn: services.checkIn,
+    rateLimiter: config.RATE_LIMITS ? new RateLimiter(redis) : undefined,
+    metrics,
   });
 
   const server = createServer(app);
@@ -52,6 +57,21 @@ async function main(): Promise<void> {
     adapter: createAdapter(pub, sub),
   });
   broadcaster.attach(io);
+
+  // Sampled on each Prometheus scrape: cheaper than tracking every change.
+  metrics.sampleOnScrape(async () => {
+    for (const queue of [
+      services.queues.orders,
+      services.queues.notifications,
+      services.queues.maintenance,
+    ]) {
+      const counts = await queue.getJobCounts('waiting', 'active', 'delayed', 'failed');
+      for (const [state, n] of Object.entries(counts)) {
+        metrics.queueJobs.set({ queue: queue.name, state }, n);
+      }
+    }
+  });
+  metrics.sampleOnScrape(() => metrics.socketClients.set(io.engine.clientsCount));
 
   const stopWorkers = config.RUN_WORKERS ? await services.startWorkers() : async () => {};
 

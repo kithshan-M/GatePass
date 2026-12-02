@@ -309,6 +309,23 @@ describe('public catalog', () => {
     expect(res.body.events[0]).not.toHaveProperty('seatMap');
   });
 
+  it('finds events by the beginning of a word, literally', async () => {
+    await publishedEvent({ title: 'Colombo Jazz Night' });
+    await publishedEvent({ title: 'Café Théâtre (Late show)' });
+
+    const titles = async (q: string) =>
+      (await request(app).get(`/api/v1/events?q=${encodeURIComponent(q)}`)).body.events.map(
+        (e: { title: string }) => e.title,
+      );
+    expect(await titles('jaz')).toEqual(['Colombo Jazz Night']); // word start
+    expect(await titles('JAZZ')).toEqual(['Colombo Jazz Night']); // whole word (text index)
+    expect(await titles('azz')).toEqual([]); // middle of a word: no
+    expect(await titles('caf')).toEqual(['Café Théâtre (Late show)']);
+    expect(await titles('(late')).toEqual(['Café Théâtre (Late show)']); // punctuation is literal
+    expect(await titles('.*')).toEqual([]); // not a pattern
+    expect(await titles('lotus')).toHaveLength(2); // venue names count too
+  });
+
   it('searches, filters and paginates', async () => {
     await publishedEvent({ title: 'Jazz Night', category: 'music' });
     await publishedEvent({
@@ -364,5 +381,27 @@ describe('public catalog', () => {
   it('validates catalog queries', async () => {
     expect((await request(app).get('/api/v1/events?limit=500')).status).toBe(422);
     expect((await request(app).get('/api/v1/events?category=opera')).status).toBe(422);
+  });
+});
+
+describe('single-line text', () => {
+  it('rejects line breaks and control characters in names and titles', async () => {
+    const res = await owner.post(base()).send({
+      venueId,
+      title: 'Jazz Night\r\nBcc: everyone@example.com',
+      category: 'music',
+      startsAt: inDays(10),
+      endsAt: inDays(10, 4),
+      currency: 'LKR',
+    });
+    expect(res.status).toBe(422);
+    expect(res.body.error.details.issues).toContainEqual({
+      path: 'title',
+      message: 'must be a single line of text',
+    });
+    const reg = await request(app)
+      .post('/api/v1/auth/register')
+      .send({ email: 'ctl@example.com', name: 'Eve\u0000', password: 'correct-horse-battery' });
+    expect(reg.status).toBe(422);
   });
 });

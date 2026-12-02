@@ -5,7 +5,10 @@ import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Config } from './config/env.js';
 import type { Logger } from './lib/logger.js';
-import { createAuthenticate } from './middleware/authenticate.js';
+import type { Metrics } from './lib/metrics.js';
+import type { RateLimiter } from './lib/rateLimit.js';
+import { createAuthenticate, createIdentify } from './middleware/authenticate.js';
+import { applyRateLimits } from './middleware/limits.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { originCheck } from './middleware/originCheck.js';
 import { genRequestId } from './middleware/requestId.js';
@@ -35,6 +38,8 @@ export type AppConfig = Pick<
   | 'ACCESS_TOKEN_TTL_SECONDS'
   | 'REFRESH_TOKEN_TTL_DAYS'
   | 'COOKIE_SECURE'
+  | 'TRUST_PROXY'
+  | 'METRICS_TOKEN'
 >;
 
 export interface AppDependencies {
@@ -47,6 +52,10 @@ export interface AppDependencies {
   payments: { provider: PaymentProvider; jobs: OrderJobs };
   tickets: TicketsService;
   checkIn: CheckInService;
+  /** Shared rate limiter (Redis). Omitted in most tests, which then run unlimited. */
+  rateLimiter?: RateLimiter;
+  /** Prometheus metrics; omitted in most tests. */
+  metrics?: Metrics;
 }
 
 /**
@@ -62,6 +71,8 @@ export function createApp({
   payments,
   tickets,
   checkIn,
+  rateLimiter,
+  metrics,
 }: AppDependencies): Express {
   const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
   const authenticate = createAuthenticate(signer);
@@ -74,8 +85,12 @@ export function createApp({
   const app = express();
 
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.TRUST_PROXY);
 
+  if (metrics) {
+    app.use(metrics.httpMiddleware());
+    app.get('/metrics', metrics.handler(config.METRICS_TOKEN));
+  }
   app.use(pinoHttp({ logger, genReqId: genRequestId }));
   app.use(helmet());
   app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
@@ -88,6 +103,9 @@ export function createApp({
 
   const api = express.Router();
   api.use(originCheck(config.CORS_ORIGINS));
+  // Who is asking (if anyone), so per-user limits can run before routing.
+  api.use(createIdentify(signer));
+  applyRateLimits(api, rateLimiter, (rule) => metrics?.rateLimited.inc({ rule: rule.name }));
   api.get('/', (_req, res) => {
     res.json({ name: 'GatePass API', version: 'v1' });
   });

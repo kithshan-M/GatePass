@@ -1627,3 +1627,10 @@ textarea:disabled {
   color: #d97706;
   border-color: #d97706;
 }
+
+/* Keyboard seat picking: the focused seat is unmistakable. */
+.seat:focus-visible {
+  outline: none;
+  stroke: var(--fg);
+  stroke-width: 3;
+}

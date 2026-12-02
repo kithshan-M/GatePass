@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { OrganizationModel } from '../src/modules/orgs/organization.model.js';
 import { slugify } from '../src/modules/orgs/orgs.service.js';
 import { buildTestApp, signUp } from './helpers.js';
 
@@ -199,5 +200,67 @@ describe('roles and tenant isolation', () => {
     expect(
       (await owner.patch(org(`/members/${ids.staff}`)).send({ role: 'superuser' })).status,
     ).toBe(422);
+  });
+});
+
+describe('the last owner', () => {
+  it('survives two owners demoting each other at the same instant', async () => {
+    const { agent: a, user: ua } = await signUp(app, 'owner-a@example.com');
+    const { agent: b, user: ub } = await signUp(app, 'owner-b@example.com');
+    const orgId = (await a.post('/api/v1/orgs').send({ name: 'Race Org' })).body.org.id;
+    await a
+      .post(`/api/v1/orgs/${orgId}/members`)
+      .send({ email: 'owner-b@example.com', role: 'owner' });
+
+    for (let round = 0; round < 5; round++) {
+      const [ra, rb] = await Promise.all([
+        a.patch(`/api/v1/orgs/${orgId}/members/${ub.id}`).send({ role: 'admin' }),
+        b.patch(`/api/v1/orgs/${orgId}/members/${ua.id}`).send({ role: 'admin' }),
+      ]);
+      // Never both; at least one owner always remains.
+      expect([ra.status, rb.status].sort()).not.toEqual([200, 200]);
+      const members = (await (ra.status === 200 ? a : b).get(`/api/v1/orgs/${orgId}/members`)).body
+        .members as { role: string }[];
+      expect(members.filter((m) => m.role === 'owner').length).toBeGreaterThanOrEqual(1);
+
+      // Make both owners again for the next round.
+      const remaining = ra.status === 200 ? a : b;
+      const demoted = ra.status === 200 ? ub : ua;
+      if (ra.status === 200 || rb.status === 200) {
+        await remaining
+          .patch(`/api/v1/orgs/${orgId}/members/${demoted.id}`)
+          .send({ role: 'owner' });
+      }
+    }
+  });
+
+  it('survives two owners leaving at the same instant', async () => {
+    const { agent: a, user: ua } = await signUp(app, 'leave-a@example.com');
+    const { agent: b, user: ub } = await signUp(app, 'leave-b@example.com');
+    const orgId = (await a.post('/api/v1/orgs').send({ name: 'Leave Org' })).body.org.id;
+    await a
+      .post(`/api/v1/orgs/${orgId}/members`)
+      .send({ email: 'leave-b@example.com', role: 'owner' });
+
+    const [ra, rb] = await Promise.all([
+      a.delete(`/api/v1/orgs/${orgId}/members/${ua.id}`),
+      b.delete(`/api/v1/orgs/${orgId}/members/${ub.id}`),
+    ]);
+    expect([ra.status, rb.status].sort()).toEqual([204, 409]);
+  });
+
+  it('fills in the owner count for organizations created before it existed', async () => {
+    const { agent: a } = await signUp(app, 'legacy@example.com');
+    const { user: ub } = await signUp(app, 'legacy-b@example.com');
+    const orgId = (await a.post('/api/v1/orgs').send({ name: 'Legacy Org' })).body.org.id;
+    await a
+      .post(`/api/v1/orgs/${orgId}/members`)
+      .send({ email: 'legacy-b@example.com', role: 'owner' });
+    await OrganizationModel.updateOne({ _id: orgId }, { $unset: { ownerCount: 1 } });
+
+    expect(
+      (await a.patch(`/api/v1/orgs/${orgId}/members/${ub.id}`).send({ role: 'admin' })).status,
+    ).toBe(200);
+    expect((await OrganizationModel.findById(orgId).lean())!.ownerCount).toBe(1);
   });
 });

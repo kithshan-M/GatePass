@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { objectId } from '../../lib/validation.js';
+import { objectId, singleLine } from '../../lib/validation.js';
 import { email } from '../auth/auth.schemas.js';
 import { ROLES } from './roles.js';
 
@@ -12,12 +12,12 @@ const slug = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'use lowercase letters, numbers and single hyphens');
 
 export const createOrgSchema = z.object({
-  name: z.string().trim().min(2).max(100),
+  name: singleLine(2, 100),
   slug: slug.optional(),
 });
 
 export const updateOrgSchema = z
-  .object({ name: z.string().trim().min(2).max(100) })
+  .object({ name: singleLine(2, 100) })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'provide at least one field');
 

@@ -73,6 +73,21 @@ const envSchema = z
      */
     ALLOW_SIMULATED_PAYMENTS: booleanString.default(false),
 
+    /**
+     * Rate limiting (Redis). Leave on; turn off only for isolated load tests,
+     * which register many users from one address.
+     */
+    RATE_LIMITS: booleanString.default(true),
+    /** Bearer token for GET /metrics (Prometheus). Unset disables the endpoint. */
+    METRICS_TOKEN: z.string().min(16, 'must be at least 16 characters').optional(),
+    /**
+     * How many reverse proxies sit in front of the API (nginx = 1). The client
+     * address, which rate limits key on, is read from X-Forwarded-For only
+     * through that many hops. Use 0 if the API is reachable directly;
+     * otherwise clients could fake their address and dodge the limits.
+     */
+    TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
+
     /** Run background job workers in this process. Set false when running `start:worker` separately. */
     RUN_WORKERS: booleanString.default(true),
   })

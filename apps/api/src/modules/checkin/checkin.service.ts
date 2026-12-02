@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { AppError, NotFoundError } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
+import type { Metrics } from '../../lib/metrics.js';
 import { EventModel } from '../events/event.model.js';
 import { TicketModel, seatLabel, type Ticket } from '../tickets/ticket.model.js';
 import type { TicketTokens } from '../tickets/ticketToken.js';
@@ -68,6 +69,7 @@ export class CheckInService {
       tokens: TicketTokens;
       broadcaster: CheckInBroadcaster;
       logger: Logger;
+      metrics?: Pick<Metrics, 'checkIns'>;
     },
   ) {}
 
@@ -177,6 +179,7 @@ export class CheckInService {
   ): Promise<ScanOutcome> {
     const scan = await this.record(actor, eventId, result, ticket, method, input);
     const stats = await this.stats(actor.orgId, eventId);
+    this.deps.metrics?.checkIns.inc({ result });
     if (result === 'admitted') this.deps.broadcaster.checkInChanged(eventId, { stats, scan });
 
     let checkedInBy: string | null = null;

@@ -274,3 +274,71 @@ describe('SeatPicker', () => {
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
   });
 });
+
+describe('keyboard seat picking', () => {
+  it('moves with the arrow keys, picks with Enter, and skips nothing silently', async () => {
+    document.cookie = `gp_session=${Date.now() + 600_000}; path=/`;
+    fakeSocket.state = { held: ['front/B-3'], sold: [], ga: {} };
+    const twoRows: PublicEvent = {
+      ...event,
+      seatMap: {
+        ...event.seatMap,
+        sections: [
+          {
+            ...(event.seatMap.sections[0] as Extract<
+              PublicEvent['seatMap']['sections'][number],
+              { kind: 'seated' }
+            >),
+            rows: 2,
+          },
+        ],
+      },
+    };
+    const posted: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/v1/auth/me') {
+          return json(200, { user: { id: 'u1', email: 'a@b.c', name: 'Ada' }, memberships: [] });
+        }
+        if (url === '/api/v1/events/e1/hold/seats' && init?.method === 'POST') {
+          posted.push(JSON.parse(init.body as string));
+        }
+        return json(200, { hold: emptyHold });
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <SeatPicker event={twoRows} />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText('Live');
+
+    // One Tab stop for the whole section.
+    const group = screen.getByRole('group', { name: /^Front seats/ });
+    const tabbable = group.querySelectorAll('[tabindex="0"]');
+    expect(tabbable).toHaveLength(1);
+    const a1 = seat('front/A-1') as SVGElement;
+    expect(a1.getAttribute('aria-label')).toBe('Row A, seat 1, available');
+
+    a1.focus();
+    fireEvent.keyDown(a1, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(seat('front/A-2'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(seat('front/B-2'));
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(seat('front/B-3'));
+
+    // B-3 is taken: it says so and can't be picked.
+    expect(seat('front/B-3').getAttribute('aria-label')).toBe('Row B, seat 3, taken');
+    expect(seat('front/B-3').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(seat('front/B-1'));
+    fireEvent.keyDown(document.activeElement!, { key: ' ' });
+    await vi.waitFor(() => expect(posted).toEqual([{ seatIds: ['front/B-1'] }]));
+  });
+});

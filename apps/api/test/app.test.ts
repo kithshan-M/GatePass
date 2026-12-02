@@ -1,6 +1,8 @@
+import { Writable } from 'node:stream';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { buildTestApp } from './helpers.js';
+import { createLogger } from '../src/lib/logger.js';
+import { PASSWORD, buildTestApp } from './helpers.js';
 
 describe('health endpoints', () => {
   it('GET /health/live returns ok', async () => {
@@ -63,5 +65,31 @@ describe('request handling', () => {
     const res = await request(buildTestApp()).get('/health/live');
     expect(res.headers['x-powered-by']).toBeUndefined();
     expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+});
+
+describe('request logs', () => {
+  it('never contain session tokens or passwords', async () => {
+    const lines: string[] = [];
+    const sink = new Writable({
+      write(chunk, _enc, cb) {
+        lines.push(String(chunk));
+        cb();
+      },
+    });
+    const app = buildTestApp({ logger: createLogger({ level: 'info' }, sink) });
+    const agent = request.agent(app);
+    await agent
+      .post('/api/v1/auth/register')
+      .send({ email: 'log@example.com', name: 'Log', password: PASSWORD });
+    await agent.post('/api/v1/auth/refresh');
+    await agent.get('/api/v1/auth/me');
+
+    const log = lines.join('');
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(log).toContain('[redacted]');
+    expect(log).not.toMatch(/gp_access=ey/);
+    expect(log).not.toMatch(/gp_refresh=[A-Za-z0-9_-]{20}/);
+    expect(log).not.toContain(PASSWORD);
   });
 });

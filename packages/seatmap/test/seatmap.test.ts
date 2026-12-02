@@ -199,3 +199,19 @@ describe('seat map validation', () => {
     );
   });
 });
+
+describe('section names', () => {
+  it('must be a single line', () => {
+    expect(
+      seatedSectionSchema.safeParse({
+        kind: 'seated',
+        id: 'a',
+        name: 'A\nB',
+        x: 0,
+        y: 0,
+        rows: 1,
+        seatsPerRow: 1,
+      }).success,
+    ).toBe(false);
+  });
+});
