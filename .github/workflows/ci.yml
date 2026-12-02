@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build and start the stack
-        run: docker compose up --build --detach --wait --wait-timeout 120
+        run: docker compose --profile full up --build --detach --wait --wait-timeout 120
       - name: API readiness (Mongo + Redis reachable)
         run: curl --fail --silent --show-error http://localhost:4000/health/ready
       - name: Web serves the app and proxies the API
@@ -45,7 +45,7 @@ jobs:
           curl --fail --silent --show-error http://localhost:8080/health/ready
       - name: Logs on failure
         if: failure()
-        run: docker compose logs
+        run: docker compose --profile full logs
       - name: Tear down
         if: always()
-        run: docker compose down --volumes
+        run: docker compose --profile full down --volumes

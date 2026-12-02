@@ -33,15 +33,15 @@ Requires Node.js 20+ and Docker.
 npm install
 cp apps/api/.env.example apps/api/.env
 
-docker compose up -d mongo redis   # databases only
+docker compose up -d               # databases only (MongoDB :27017, Redis :6380)
 npm run dev:api                    # http://localhost:4000
 npm run dev:web                    # http://localhost:5173 (proxies /api to the API)
 ```
 
-Or run the whole stack in containers:
+Or run the whole stack in containers. Stop the `npm run dev:*` servers first, because the containers need ports 4000 and 8080:
 
 ```bash
-docker compose up --build          # web on http://localhost:8080, API on :4000
+docker compose --profile full up --build   # web on http://localhost:8080, API on :4000
 ```
 
 ## Scripts
