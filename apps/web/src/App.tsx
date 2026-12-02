@@ -2,7 +2,11 @@ import { Route, Routes } from 'react-router';
 import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth } from './auth/RequireAuth';
 import { Layout } from './components/Layout';
+import { CatalogPage } from './pages/CatalogPage';
 import { HomePage } from './pages/HomePage';
+import { OrgEventPage } from './pages/OrgEventPage';
+import { OrgEventsPage } from './pages/OrgEventsPage';
+import { PublicEventPage } from './pages/PublicEventPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OrgPage } from './pages/OrgPage';
@@ -51,6 +55,24 @@ export function App() {
               </RequireAuth>
             }
           />
+          <Route
+            path="orgs/:orgId/events"
+            element={
+              <RequireAuth>
+                <OrgEventsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orgs/:orgId/events/:eventId"
+            element={
+              <RequireAuth>
+                <OrgEventPage />
+              </RequireAuth>
+            }
+          />
+          <Route path="events" element={<CatalogPage />} />
+          <Route path="events/:eventId" element={<PublicEventPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

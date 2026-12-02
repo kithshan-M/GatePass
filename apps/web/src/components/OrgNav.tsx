@@ -6,6 +6,7 @@ export function OrgNav({ orgId, orgName }: { orgId: string; orgName: string }) {
       <NavLink to={`/orgs/${orgId}`} end>
         Overview
       </NavLink>
+      <NavLink to={`/orgs/${orgId}/events`}>Events</NavLink>
       <NavLink to={`/orgs/${orgId}/venues`}>Venues</NavLink>
     </nav>
   );

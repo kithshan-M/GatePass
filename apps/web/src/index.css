@@ -682,3 +682,242 @@ input[aria-invalid='true'] {
 .seatmap--edit-accessible .seat:hover {
   opacity: 0.7;
 }
+
+/* ---------- Events ---------- */
+
+.hero-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.notice {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  margin: 0 0 1rem;
+}
+
+.alert ul,
+.checklist {
+  margin: 0.25rem 0 1rem;
+  padding-left: 1.25rem;
+}
+
+.checklist li + li {
+  margin-top: 0.25rem;
+}
+
+fieldset.plain {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  resize: vertical;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.7;
+}
+
+.prose {
+  white-space: pre-line;
+  margin: 0;
+}
+
+/* Phase badges */
+.phase--on_sale {
+  color: var(--success);
+  border-color: var(--success);
+}
+.phase--published {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.phase--cancelled {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+/* Catalog */
+.catalog-filters {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 0.75rem;
+  align-items: end;
+  margin: 1rem 0;
+}
+
+.catalog-filters .field {
+  margin-bottom: 0;
+}
+
+@media (max-width: 700px) {
+  .catalog-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .catalog-filters .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.event-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.event-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+}
+
+.event-card h3 {
+  font-size: 1.1rem;
+  margin: 0.25rem 0;
+}
+
+.event-card h3 a {
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.event-card h3 a:hover {
+  text-decoration: underline;
+}
+
+.event-card p {
+  margin: 0.15rem 0;
+}
+
+.event-card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.event-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-top: auto !important;
+  padding-top: 0.75rem;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+}
+
+.event-hero {
+  margin-bottom: 1.5rem;
+}
+
+.event-hero h1 {
+  font-size: 2rem;
+}
+
+.event-hero p {
+  margin: 0.25rem 0;
+}
+
+/* Tiers */
+.tier-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0;
+}
+
+.tier-row {
+  display: flex;
+  gap: 0.75rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.tier-fields {
+  flex: 1;
+  min-width: 0;
+}
+
+.swatch {
+  flex: none;
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: 0.3rem;
+  border-radius: 3px;
+  background: var(--sec);
+}
+
+.tier-legend .swatch {
+  margin-top: 0;
+}
+
+.chips {
+  border: none;
+  padding: 0;
+  margin: 0 0 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chips legend {
+  font-weight: 500;
+  font-size: 0.9rem;
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+
+.chip {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg));
+}
+
+.chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+/* Sections not in any tier */
+.seatmap-color-none {
+  --sec: color-mix(in srgb, var(--muted) 55%, transparent);
+}

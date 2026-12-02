@@ -1,6 +1,7 @@
 import { emptySeatMap, seatMapCapacity, type SeatMap } from '@gatepass/seatmap';
 import { ConflictError, NotFoundError } from '../../lib/errors.js';
 import { isDuplicateKeyError } from '../../lib/mongoErrors.js';
+import { EventModel } from '../events/event.model.js';
 import { VenueModel, toVenue, toVenueSummary, type Address } from './venue.model.js';
 
 const DUPLICATE_NAME = 'Another venue in this organization already has that name';
@@ -95,8 +96,12 @@ export class VenuesService {
     );
   }
 
-  // Phase 3 will refuse to delete venues that have events.
   async remove(orgId: string, venueId: string) {
+    if (await EventModel.exists({ orgId, venueId })) {
+      throw new ConflictError(
+        'This venue has events. Delete or move them before deleting the venue.',
+      );
+    }
     const result = await VenueModel.deleteOne({ orgId, _id: venueId });
     if (result.deletedCount === 0) throw new NotFoundError('Venue not found');
   }

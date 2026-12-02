@@ -12,6 +12,8 @@ import { genRequestId } from './middleware/requestId.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { createAccessTokenSigner } from './modules/auth/tokens.js';
+import { CatalogService } from './modules/events/catalog.service.js';
+import { catalogRouter } from './modules/events/events.routes.js';
 import { orgsRouter } from './modules/orgs/orgs.routes.js';
 import { OrgsService } from './modules/orgs/orgs.service.js';
 import { healthRouter, type HealthCheck } from './routes/health.js';
@@ -64,6 +66,7 @@ export function createApp({ logger, config, healthChecks }: AppDependencies): Ex
   });
   api.use('/auth', authRouter(authService, cookieSettings, authenticate));
   api.use('/orgs', orgsRouter(new OrgsService(), authenticate));
+  api.use('/events', catalogRouter(new CatalogService()));
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

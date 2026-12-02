@@ -8,6 +8,8 @@ import {
   updateOrgSchema,
 } from './orgs.schemas.js';
 import type { Actor, OrgsService } from './orgs.service.js';
+import { orgEventsRouter } from '../events/events.routes.js';
+import { EventsService } from '../events/events.service.js';
 import { venuesRouter } from '../venues/venues.routes.js';
 import { VenuesService } from '../venues/venues.service.js';
 
@@ -57,6 +59,7 @@ export function orgsRouter(orgs: OrgsService, authenticate: RequestHandler): Rou
   });
 
   router.use('/:orgId/venues', requireOrgRole('staff'), venuesRouter(new VenuesService()));
+  router.use('/:orgId/events', requireOrgRole('staff'), orgEventsRouter(new EventsService()));
 
   return router;
 }

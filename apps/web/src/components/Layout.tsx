@@ -12,6 +12,7 @@ export function Layout() {
           GatePass
         </Link>
         <nav>
+          <Link to="/events">Events</Link>
           {state.status === 'authenticated' ? (
             <>
               <Link to="/orgs">Organizations</Link>

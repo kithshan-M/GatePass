@@ -26,6 +26,27 @@ export class ValidationError extends AppError {
   }
 }
 
+export interface Issue {
+  /** Dotted path into the request body, e.g. "tiers.1.sectionIds". */
+  path: string;
+  message: string;
+}
+
+/**
+ * A ValidationError for rules checked in services (after schema parsing),
+ * shaped like the errors produced from zod so clients handle both the same way.
+ */
+export function validationFailed(issues: Issue[], message?: string): ValidationError {
+  const fieldErrors: Record<string, string[]> = {};
+  const formErrors: string[] = [];
+  for (const issue of issues) {
+    const field = issue.path.split('.')[0];
+    if (field) (fieldErrors[field] ??= []).push(issue.message);
+    else formErrors.push(issue.message);
+  }
+  return new ValidationError({ formErrors, fieldErrors, issues }, message);
+}
+
 export class UnauthorizedError extends AppError {
   constructor(message = 'Authentication required') {
     super(401, 'UNAUTHORIZED', message);

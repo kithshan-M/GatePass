@@ -18,6 +18,11 @@ interface CanvasProps {
   tool?: Tool;
   selectedId?: string | null;
   invalidIds?: Set<string>;
+  /**
+   * Palette index for each section (e.g. by price tier). null renders the
+   * section as unassigned. Defaults to one colour per section.
+   */
+  sectionColor?: (section: Section, index: number) => number | null;
   onSelect?: (id: string | null) => void;
   onMove?: (id: string, x: number, y: number) => void;
   onSeat?: (sectionId: string, key: string, tool: 'remove' | 'accessible', on: boolean) => void;
@@ -34,6 +39,7 @@ export function SeatMapCanvas({
   tool = 'select',
   selectedId = null,
   invalidIds,
+  sectionColor,
   onSelect,
   onMove,
   onSeat,
@@ -142,7 +148,7 @@ export function SeatMapCanvas({
         <SectionShape
           key={section.id}
           section={section}
-          colorIndex={index % PALETTE_SIZE}
+          colorIndex={sectionColor ? sectionColor(section, index) : index % PALETTE_SIZE}
           selected={section.id === selectedId}
           invalid={invalidIds?.has(section.id) ?? false}
           editable={editable}
@@ -160,7 +166,7 @@ type SeatState = 'normal' | 'removed' | 'accessible';
 
 interface SectionShapeProps {
   section: Section;
-  colorIndex: number;
+  colorIndex: number | null;
   selected: boolean;
   invalid: boolean;
   editable: boolean;
@@ -190,7 +196,7 @@ const SectionShape = memo(function SectionShape({
 
   const className = [
     'seatmap-section',
-    `seatmap-color-${colorIndex}`,
+    `seatmap-color-${colorIndex === null ? 'none' : colorIndex % PALETTE_SIZE}`,
     selected && 'is-selected',
     invalid && 'is-invalid',
   ]
