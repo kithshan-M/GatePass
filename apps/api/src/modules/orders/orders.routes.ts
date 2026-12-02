@@ -1,0 +1,98 @@
+import express, { Router, type RequestHandler } from 'express';
+import { z } from 'zod';
+import { AppError, BadRequestError } from '../../lib/errors.js';
+import type { Logger } from '../../lib/logger.js';
+import { objectId } from '../../lib/validation.js';
+import { WebhookSignatureError, type PaymentProvider } from '../payments/provider.js';
+import type { OrderJobs, OrdersService } from './orders.service.js';
+
+const idempotencyKey = z
+  .string({ error: 'send an Idempotency-Key header' })
+  .regex(/^[A-Za-z0-9_-]{8,100}$/, 'use 8-100 letters, digits, - or _ (a UUID works)');
+const eventParams = z.object({ eventId: objectId });
+const orderParams = z.object({ orderId: objectId });
+const simulateBody = z.object({ outcome: z.enum(['succeed', 'decline']) });
+
+/**
+ * Mounted at /api/v1.
+ *   POST /events/:eventId/checkout   start paying for your held seats (Idempotency-Key header)
+ *   GET  /orders                     your orders
+ *   GET  /orders/:orderId            one order (checks the payment if still pending)
+ *   POST /orders/:orderId/cancel     abandon an unpaid order
+ *   POST /orders/:orderId/simulate   development only: pay or decline without Stripe
+ *   GET  /payments/config            which payment provider the browser should load
+ */
+export function ordersRouter(
+  orders: OrdersService,
+  provider: PaymentProvider,
+  authenticate: RequestHandler,
+): Router {
+  const router = Router();
+
+  router.get('/payments/config', (_req, res) => {
+    res.json({ provider: provider.name, publishableKey: provider.publishableKey });
+  });
+
+  router.post('/events/:eventId/checkout', authenticate, async (req, res) => {
+    const { eventId } = eventParams.parse(req.params);
+    const parsedKey = idempotencyKey.safeParse(req.get('idempotency-key'));
+    if (!parsedKey.success) throw new BadRequestError(parsedKey.error.issues[0]!.message);
+    res
+      .status(201)
+      .json({ order: await orders.checkout(eventId, req.auth!.userId, parsedKey.data) });
+  });
+
+  router.get('/orders', authenticate, async (req, res) => {
+    res.json({ orders: await orders.listMine(req.auth!.userId) });
+  });
+
+  router.get('/orders/:orderId', authenticate, async (req, res) => {
+    const { orderId } = orderParams.parse(req.params);
+    res.json({ order: await orders.get(orderId, req.auth!.userId) });
+  });
+
+  router.post('/orders/:orderId/cancel', authenticate, async (req, res) => {
+    const { orderId } = orderParams.parse(req.params);
+    res.json({ order: await orders.cancel(orderId, req.auth!.userId) });
+  });
+
+  router.post('/orders/:orderId/simulate', authenticate, async (req, res) => {
+    const { orderId } = orderParams.parse(req.params);
+    const { outcome } = simulateBody.parse(req.body);
+    res.json({ order: await orders.simulate(orderId, req.auth!.userId, outcome) });
+  });
+
+  return router;
+}
+
+/**
+ * POST /api/v1/payments/webhook. Needs the raw body for signature checks, so
+ * it is mounted before the JSON parser. It only verifies and enqueues; the
+ * queue processes each provider event once and retries failures.
+ */
+export function paymentWebhook(
+  provider: PaymentProvider,
+  jobs: OrderJobs,
+  logger: Logger,
+): RequestHandler[] {
+  return [
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    async (req, res) => {
+      if (provider.name !== 'stripe')
+        throw new AppError(404, 'NOT_FOUND', 'Webhooks are not enabled');
+      if (!Buffer.isBuffer(req.body)) throw new BadRequestError('Expected a JSON body');
+      let event;
+      try {
+        event = provider.parseWebhook(req.body, req.get('stripe-signature'));
+      } catch (err) {
+        if (err instanceof WebhookSignatureError) {
+          logger.warn({ reason: err.message }, 'Rejected payment webhook');
+          throw new BadRequestError(err.message);
+        }
+        throw err;
+      }
+      if (event) await jobs.processPayment(event);
+      res.json({ received: true });
+    },
+  ];
+}

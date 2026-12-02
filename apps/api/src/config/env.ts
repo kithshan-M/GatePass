@@ -1,0 +1,114 @@
+import { z } from 'zod';
+
+const booleanString = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(4000),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    MONGO_URI: z
+      .url({ protocol: /^mongodb(\+srv)?$/ })
+      .default('mongodb://localhost:27017/gatepass'),
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6380'),
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:5173')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
+
+    /** HMAC secret for signing access tokens. Generate with `openssl rand -base64 48`. */
+    JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
+    /** How long seats stay reserved for a shopper, from their first pick. */
+    HOLD_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+    /** Extra time a hold gets, once, when its shopper starts checkout. */
+    CHECKOUT_GRACE_SECONDS: z.coerce.number().int().min(60).max(1800).default(300),
+    /** Defaults to true in production. Must be false for plain-HTTP local setups. */
+    COOKIE_SECURE: booleanString.optional(),
+
+    /**
+     * 'stripe' needs the STRIPE_* keys. 'simulated' takes no money and is for
+     * development only. 'auto' (default) uses Stripe when a secret key is set.
+     */
+    PAYMENT_PROVIDER: z.enum(['auto', 'stripe', 'simulated']).default('auto'),
+    STRIPE_SECRET_KEY: z
+      .string()
+      .regex(/^sk_(test|live)_/, 'must start with sk_test_ or sk_live_')
+      .optional(),
+    STRIPE_PUBLISHABLE_KEY: z
+      .string()
+      .regex(/^pk_(test|live)_/, 'must start with pk_test_ or pk_live_')
+      .optional(),
+    STRIPE_WEBHOOK_SECRET: z
+      .string()
+      .regex(/^whsec_/, 'must start with whsec_')
+      .optional(),
+
+    /**
+     * Permits simulated payments in a production build. Only for private
+     * production-like setups (the local Docker stack, CI). Never set it on a
+     * public deployment.
+     */
+    ALLOW_SIMULATED_PAYMENTS: booleanString.default(false),
+
+    /** Run background job workers in this process. Set false when running `start:worker` separately. */
+    RUN_WORKERS: booleanString.default(true),
+  })
+  .transform((env) => ({
+    ...env,
+    COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
+    PAYMENT_PROVIDER:
+      env.PAYMENT_PROVIDER === 'auto'
+        ? env.STRIPE_SECRET_KEY
+          ? ('stripe' as const)
+          : ('simulated' as const)
+        : env.PAYMENT_PROVIDER,
+  }))
+  .superRefine((env, ctx) => {
+    if (env.PAYMENT_PROVIDER === 'stripe') {
+      for (const key of [
+        'STRIPE_SECRET_KEY',
+        'STRIPE_PUBLISHABLE_KEY',
+        'STRIPE_WEBHOOK_SECRET',
+      ] as const) {
+        if (!env[key])
+          ctx.addIssue({ code: 'custom', path: [key], message: 'required for Stripe payments' });
+      }
+    }
+    if (
+      env.PAYMENT_PROVIDER === 'simulated' &&
+      env.NODE_ENV === 'production' &&
+      !env.ALLOW_SIMULATED_PAYMENTS
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_PROVIDER'],
+        message: 'simulated payments are not allowed in production; configure Stripe',
+      });
+    }
+  });
+
+export type Config = z.infer<typeof envSchema>;
+
+/**
+ * Parses and validates environment variables. Throws with a readable
+ * message listing every invalid variable so the process fails fast at boot.
+ */
+export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+  return result.data;
+}

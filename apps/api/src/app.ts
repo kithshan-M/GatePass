@@ -1,0 +1,96 @@
+import express, { type Express } from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import type { Config } from './config/env.js';
+import type { Logger } from './lib/logger.js';
+import { createAuthenticate } from './middleware/authenticate.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { originCheck } from './middleware/originCheck.js';
+import { genRequestId } from './middleware/requestId.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import { createAccessTokenSigner } from './modules/auth/tokens.js';
+import { CatalogService } from './modules/events/catalog.service.js';
+import { catalogRouter } from './modules/events/events.routes.js';
+import { holdsRouter } from './modules/holds/holds.routes.js';
+import type { HoldsService } from './modules/holds/holds.service.js';
+import { orgsRouter } from './modules/orgs/orgs.routes.js';
+import { ordersRouter, paymentWebhook } from './modules/orders/orders.routes.js';
+import type { OrderJobs, OrdersService } from './modules/orders/orders.service.js';
+import type { PaymentProvider } from './modules/payments/provider.js';
+import { OrgsService } from './modules/orgs/orgs.service.js';
+import { healthRouter, type HealthCheck } from './routes/health.js';
+
+export type AppConfig = Pick<
+  Config,
+  | 'CORS_ORIGINS'
+  | 'JWT_ACCESS_SECRET'
+  | 'ACCESS_TOKEN_TTL_SECONDS'
+  | 'REFRESH_TOKEN_TTL_DAYS'
+  | 'COOKIE_SECURE'
+>;
+
+export interface AppDependencies {
+  logger: Logger;
+  config: AppConfig;
+  healthChecks: Record<string, HealthCheck>;
+  /** Built outside the app because Socket.IO and the job workers share them. */
+  holds: HoldsService;
+  orders: OrdersService;
+  payments: { provider: PaymentProvider; jobs: OrderJobs };
+}
+
+/**
+ * Builds the Express app from injected dependencies so it can be exercised
+ * in tests without a listening socket.
+ */
+export function createApp({
+  logger,
+  config,
+  healthChecks,
+  holds,
+  orders,
+  payments,
+}: AppDependencies): Express {
+  const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
+  const authenticate = createAuthenticate(signer);
+  const authService = new AuthService(signer, config.REFRESH_TOKEN_TTL_DAYS, logger);
+  const cookieSettings = {
+    secure: config.COOKIE_SECURE,
+    accessTtlSeconds: config.ACCESS_TOKEN_TTL_SECONDS,
+  };
+
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use(pinoHttp({ logger, genReqId: genRequestId }));
+  app.use(helmet());
+  app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
+  // Before the JSON parser: signature checks need the raw body.
+  app.post('/api/v1/payments/webhook', ...paymentWebhook(payments.provider, payments.jobs, logger));
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+
+  app.use('/health', healthRouter(healthChecks));
+
+  const api = express.Router();
+  api.use(originCheck(config.CORS_ORIGINS));
+  api.get('/', (_req, res) => {
+    res.json({ name: 'GatePass API', version: 'v1' });
+  });
+  api.use('/auth', authRouter(authService, cookieSettings, authenticate));
+  api.use('/orgs', orgsRouter(new OrgsService(), authenticate));
+  api.use('/events', catalogRouter(new CatalogService()));
+  api.use('/events/:eventId', holdsRouter(holds, authenticate));
+  api.use(ordersRouter(orders, payments.provider, authenticate));
+  app.use('/api/v1', api);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

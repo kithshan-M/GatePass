@@ -1,0 +1,154 @@
+import { randomInt } from 'node:crypto';
+import { Schema, Types, model, type HydratedDocument } from 'mongoose';
+import { tenantScoped } from '../../lib/tenantScope.js';
+
+/**
+ *   pending_payment ──paid──▶ paid
+ *        │  └─expiry──▶ expired ─┐
+ *        └──buyer──▶ cancelled ──┤ a payment that succeeds anyway still
+ *                                │ completes the order if the seats are free,
+ *                                ▼ otherwise it is refunded:
+ *                              failed
+ *
+ * Every transition is a conditional update on the current status, so a
+ * duplicate webhook or a race between expiry and payment can't apply twice.
+ */
+export const ORDER_STATUSES = [
+  'pending_payment',
+  'paid',
+  'expired',
+  'cancelled',
+  'failed',
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export interface SeatItem {
+  kind: 'seat';
+  seatId: string;
+  sectionId: string;
+  section: string;
+  row: string;
+  number: number;
+  tierId: string | null;
+  tierName: string | null;
+  price: number;
+}
+
+export interface StandingItem {
+  kind: 'standing';
+  sectionId: string;
+  section: string;
+  quantity: number;
+  tierId: string | null;
+  tierName: string | null;
+  unitPrice: number;
+  price: number;
+}
+
+export type OrderItem = SeatItem | StandingItem;
+
+export interface Order {
+  orgId: Types.ObjectId;
+  eventId: Types.ObjectId;
+  userId: Types.ObjectId;
+  /** Short reference for people, e.g. "GP-7KQ2M9XD". */
+  reference: string;
+  status: OrderStatus;
+  /** What was bought and at what price, frozen at checkout. */
+  items: OrderItem[];
+  ticketCount: number;
+  total: number;
+  currency: string;
+  /** Event details at checkout, for order lists. */
+  event: { title: string; startsAt: Date; venue: string; timezone: string };
+  payment: {
+    provider: 'stripe' | 'simulated' | 'none';
+    intentId?: string;
+    clientSecret?: string;
+    lastError?: string;
+  };
+  /** Sent by the client; retrying a checkout with the same key returns the same order. */
+  idempotencyKey: string;
+  /** Unpaid orders expire with the seat hold. */
+  expiresAt: Date;
+  paidAt: Date | null;
+  failureReason: string | null;
+  refundedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const orderSchema = new Schema<Order>(
+  {
+    eventId: { type: Schema.Types.ObjectId, ref: 'Event', required: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    reference: { type: String, required: true, unique: true },
+    status: { type: String, enum: ORDER_STATUSES, required: true, default: 'pending_payment' },
+    // A frozen snapshot, validated when it is built at checkout.
+    items: { type: Schema.Types.Mixed, required: true },
+    ticketCount: { type: Number, required: true },
+    total: { type: Number, required: true, min: 0 },
+    currency: { type: String, required: true },
+    event: {
+      title: { type: String, required: true },
+      startsAt: { type: Date, required: true },
+      venue: { type: String, required: true },
+      timezone: { type: String, required: true },
+    },
+    payment: {
+      provider: { type: String, enum: ['stripe', 'simulated', 'none'], required: true },
+      intentId: { type: String },
+      clientSecret: { type: String },
+      lastError: { type: String },
+    },
+    idempotencyKey: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    paidAt: { type: Date, default: null },
+    failureReason: { type: String, default: null },
+    refundedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+orderSchema.plugin(tenantScoped);
+orderSchema.index({ userId: 1, idempotencyKey: 1 }, { unique: true });
+orderSchema.index({ 'payment.intentId': 1 }, { unique: true, sparse: true });
+orderSchema.index({ userId: 1, createdAt: -1 });
+orderSchema.index({ eventId: 1, status: 1 });
+
+export type OrderDocument = HydratedDocument<Order>;
+export const OrderModel = model<Order>('Order', orderSchema);
+
+// No 0/O or 1/I, so references can be read out over the phone.
+const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+export function newReference(): string {
+  let code = '';
+  for (let i = 0; i < 8; i++) code += ALPHABET[randomInt(ALPHABET.length)];
+  return `GP-${code}`;
+}
+
+/** The buyer's view. The client secret is only needed while payment is pending. */
+export function toOrder(o: Order & { _id: Types.ObjectId }) {
+  return {
+    id: o._id.toString(),
+    reference: o.reference,
+    status: o.status,
+    eventId: o.eventId.toString(),
+    event: o.event,
+    items: o.items,
+    ticketCount: o.ticketCount,
+    total: o.total,
+    currency: o.currency,
+    payment: {
+      provider: o.payment.provider,
+      ...(o.status === 'pending_payment' && o.payment.clientSecret
+        ? { clientSecret: o.payment.clientSecret }
+        : {}),
+      ...(o.payment.lastError ? { lastError: o.payment.lastError } : {}),
+    },
+    expiresAt: o.expiresAt,
+    paidAt: o.paidAt,
+    failureReason: o.failureReason,
+    refundedAt: o.refundedAt,
+    createdAt: o.createdAt,
+  };
+}

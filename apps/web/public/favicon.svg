@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Ticket with a perforation: GatePass mark -->
+  <path fill="#4f46e5" d="M4 8a2 2 0 0 1 2-2h20a2 2 0 0 1 2 2v4a4 4 0 0 0 0 8v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4a4 4 0 0 0 0-8z"/>
+  <path stroke="#fff" stroke-width="2" stroke-dasharray="2 2.5" d="M20 8v16"/>
+</svg>
