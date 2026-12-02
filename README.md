@@ -58,42 +58,49 @@ docker compose --profile full up --build   # web on http://localhost:8080, API o
 
 All routes are under `/api/v1`. Authentication uses httpOnly cookies: a short-lived access token (`gp_access`, 15 min) and a rotating refresh token (`gp_refresh`, 7 days, sent only to `/api/v1/auth`). Errors always have the shape `{ "error": { "code", "message", "details?", "requestId" } }`.
 
-| Method | Path                                                | Who                    | What                                                                          |
-| ------ | --------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
-| POST   | `/auth/register`                                    | anyone                 | Create an account and sign in                                                 |
-| POST   | `/auth/login`                                       | anyone                 | Sign in                                                                       |
-| POST   | `/auth/refresh`                                     | signed in              | Rotate the refresh token, issue a new access token                            |
-| POST   | `/auth/logout`                                      | anyone                 | End this session                                                              |
-| GET    | `/auth/me`                                          | signed in              | Current user and their org memberships                                        |
-| POST   | `/orgs`                                             | signed in              | Create an org (you become its owner)                                          |
-| GET    | `/orgs/:orgId`                                      | staff+                 | Org details and your role                                                     |
-| PATCH  | `/orgs/:orgId`                                      | admin+                 | Rename the org                                                                |
-| GET    | `/orgs/:orgId/members`                              | admin+                 | List members                                                                  |
-| POST   | `/orgs/:orgId/members`                              | admin+                 | Add an existing user by email                                                 |
-| PATCH  | `/orgs/:orgId/members/:userId`                      | admin+                 | Change a role (only owners manage owners)                                     |
-| DELETE | `/orgs/:orgId/members/:userId`                      | staff+ (self) / admin+ | Leave, or remove a member                                                     |
-| GET    | `/orgs/:orgId/venues`                               | staff+                 | List venues with capacity summaries                                           |
-| POST   | `/orgs/:orgId/venues`                               | admin+                 | Create a venue (optionally with a seat map)                                   |
-| GET    | `/orgs/:orgId/venues/:venueId`                      | staff+                 | Venue with its full seat map                                                  |
-| PATCH  | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Update name, address or time zone                                             |
-| PUT    | `/orgs/:orgId/venues/:venueId/seat-map`             | admin+                 | Replace the seat map; send `expectedVersion`, 409 if someone saved first      |
-| DELETE | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Delete a venue (refused while it has events)                                  |
-| GET    | `/orgs/:orgId/events?status=`                       | staff+                 | List the org's events                                                         |
-| POST   | `/orgs/:orgId/events`                               | admin+                 | Create a draft (copies the venue's seat map)                                  |
-| GET    | `/orgs/:orgId/events/:eventId`                      | staff+                 | Event with tiers, seat map and `publishIssues`                                |
-| PATCH  | `/orgs/:orgId/events/:eventId`                      | admin+                 | Edit; tiers and currency lock once published                                  |
-| POST   | `/orgs/:orgId/events/:eventId/sync-seat-map`        | admin+                 | Re-copy the venue's seat map into a draft                                     |
-| POST   | `/orgs/:orgId/events/:eventId/publish`              | admin+                 | Publish (422 with the reasons if not ready)                                   |
-| POST   | `/orgs/:orgId/events/:eventId/cancel`               | admin+                 | Cancel a published event (`reason` required)                                  |
-| DELETE | `/orgs/:orgId/events/:eventId`                      | admin+                 | Delete a draft                                                                |
-| GET    | `/events?q=&category=&city=&from=&to=&page=&limit=` | anyone                 | Public catalog of upcoming published events                                   |
-| GET    | `/events/:eventId`                                  | anyone                 | Public event page (published or cancelled)                                    |
-| GET    | `/events/:eventId/seats`                            | anyone                 | Live seat state: held and sold seats, standing places left                    |
-| GET    | `/events/:eventId/hold`                             | signed in              | Your held seats, priced, with `expiresAt`                                     |
-| POST   | `/events/:eventId/hold/seats`                       | signed in              | Hold seats, all or nothing (`SEATS_UNAVAILABLE`, `HOLD_LIMIT`, `NOT_ON_SALE`) |
-| POST   | `/events/:eventId/hold/seats/release`               | signed in              | Release some of your seats                                                    |
-| PUT    | `/events/:eventId/hold/standing/:sectionId`         | signed in              | Set how many standing tickets you hold                                        |
-| DELETE | `/events/:eventId/hold`                             | signed in              | Release everything you hold                                                   |
+| Method | Path                                                | Who                    | What                                                                              |
+| ------ | --------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| POST   | `/auth/register`                                    | anyone                 | Create an account and sign in                                                     |
+| POST   | `/auth/login`                                       | anyone                 | Sign in                                                                           |
+| POST   | `/auth/refresh`                                     | signed in              | Rotate the refresh token, issue a new access token                                |
+| POST   | `/auth/logout`                                      | anyone                 | End this session                                                                  |
+| GET    | `/auth/me`                                          | signed in              | Current user and their org memberships                                            |
+| POST   | `/orgs`                                             | signed in              | Create an org (you become its owner)                                              |
+| GET    | `/orgs/:orgId`                                      | staff+                 | Org details and your role                                                         |
+| PATCH  | `/orgs/:orgId`                                      | admin+                 | Rename the org                                                                    |
+| GET    | `/orgs/:orgId/members`                              | admin+                 | List members                                                                      |
+| POST   | `/orgs/:orgId/members`                              | admin+                 | Add an existing user by email                                                     |
+| PATCH  | `/orgs/:orgId/members/:userId`                      | admin+                 | Change a role (only owners manage owners)                                         |
+| DELETE | `/orgs/:orgId/members/:userId`                      | staff+ (self) / admin+ | Leave, or remove a member                                                         |
+| GET    | `/orgs/:orgId/venues`                               | staff+                 | List venues with capacity summaries                                               |
+| POST   | `/orgs/:orgId/venues`                               | admin+                 | Create a venue (optionally with a seat map)                                       |
+| GET    | `/orgs/:orgId/venues/:venueId`                      | staff+                 | Venue with its full seat map                                                      |
+| PATCH  | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Update name, address or time zone                                                 |
+| PUT    | `/orgs/:orgId/venues/:venueId/seat-map`             | admin+                 | Replace the seat map; send `expectedVersion`, 409 if someone saved first          |
+| DELETE | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Delete a venue (refused while it has events)                                      |
+| GET    | `/orgs/:orgId/events?status=`                       | staff+                 | List the org's events                                                             |
+| POST   | `/orgs/:orgId/events`                               | admin+                 | Create a draft (copies the venue's seat map)                                      |
+| GET    | `/orgs/:orgId/events/:eventId`                      | staff+                 | Event with tiers, seat map and `publishIssues`                                    |
+| PATCH  | `/orgs/:orgId/events/:eventId`                      | admin+                 | Edit; tiers and currency lock once published                                      |
+| POST   | `/orgs/:orgId/events/:eventId/sync-seat-map`        | admin+                 | Re-copy the venue's seat map into a draft                                         |
+| POST   | `/orgs/:orgId/events/:eventId/publish`              | admin+                 | Publish (422 with the reasons if not ready)                                       |
+| POST   | `/orgs/:orgId/events/:eventId/cancel`               | admin+                 | Cancel a published event (`reason` required)                                      |
+| DELETE | `/orgs/:orgId/events/:eventId`                      | admin+                 | Delete a draft                                                                    |
+| GET    | `/events?q=&category=&city=&from=&to=&page=&limit=` | anyone                 | Public catalog of upcoming published events                                       |
+| GET    | `/events/:eventId`                                  | anyone                 | Public event page (published or cancelled)                                        |
+| GET    | `/events/:eventId/seats`                            | anyone                 | Live seat state: held and sold seats, standing places left                        |
+| GET    | `/events/:eventId/hold`                             | signed in              | Your held seats, priced, with `expiresAt`                                         |
+| POST   | `/events/:eventId/hold/seats`                       | signed in              | Hold seats, all or nothing (`SEATS_UNAVAILABLE`, `HOLD_LIMIT`, `NOT_ON_SALE`)     |
+| POST   | `/events/:eventId/hold/seats/release`               | signed in              | Release some of your seats                                                        |
+| PUT    | `/events/:eventId/hold/standing/:sectionId`         | signed in              | Set how many standing tickets you hold                                            |
+| DELETE | `/events/:eventId/hold`                             | signed in              | Release everything you hold                                                       |
+| POST   | `/events/:eventId/checkout`                         | signed in              | Turn your hold into an order awaiting payment (`Idempotency-Key` header required) |
+| GET    | `/orders`                                           | signed in              | Your orders                                                                       |
+| GET    | `/orders/:orderId`                                  | signed in              | One order; while pending, also checks the payment with the provider               |
+| POST   | `/orders/:orderId/cancel`                           | signed in              | Abandon an unpaid order                                                           |
+| POST   | `/orders/:orderId/simulate`                         | signed in              | Simulated payments only: `{ "outcome": "succeed" \| "decline" }`                  |
+| GET    | `/payments/config`                                  | anyone                 | Which payment provider the browser should load                                    |
+| POST   | `/payments/webhook`                                 | Stripe                 | Signed Stripe webhooks (`payment_intent.succeeded` / `payment_failed`)            |
 
 Health checks (outside `/api/v1`):
 
@@ -143,6 +150,48 @@ Picking a seat puts a short **hold** on it in Redis, so two people can never buy
 - Viewers never learn who holds a seat, only that it is taken.
 
 Hold tests run against a real Redis (default `redis://localhost:6380`, override with `TEST_REDIS_URL`), using their own key prefix and deleting only their own keys. Start it with `docker compose up -d` before `npm test`.
+
+### Checkout and payments
+
+Checkout turns the shopper's hold into an **order**, and payment turns the order's seats into **sold** seats.
+
+```
+pending_payment ──paid──▶ paid
+   ├──expiry────▶ expired     a payment that succeeds anyway still completes the
+   └──buyer─────▶ cancelled   order if the seats are free; otherwise it is refunded
+                                ──▶ failed
+```
+
+- **Idempotent checkout.** The browser sends an `Idempotency-Key`; retrying returns the same order, even when two requests race. A new checkout for the same event replaces the buyer's unpaid one.
+- **No overselling at payment time.** One atomic Redis script sells the order's seats if the buyer still holds them or nobody does, and fails, changing nothing, if anyone else holds or bought them. A failed paid order is refunded automatically. Starting checkout extends the hold once (`CHECKOUT_GRACE_SECONDS`, default 5 minutes), so this is rare.
+- **Every transition is conditional on the current status**, and commits are idempotent per order, so duplicate webhooks or an expiry racing a payment can't apply twice.
+- **Webhooks only verify and enqueue.** BullMQ processes each provider event once (job id = event id) with retries. While the checkout page waits, `GET /orders/:id` also asks the provider directly, so a missed webhook can't strand a paid order.
+- Prices come from the hold, frozen on the order. Totals are in the currency's minor unit, as Stripe expects. There are no fees yet.
+
+**Payment providers.** With no Stripe keys, payments are **simulated**: the checkout page shows "Pay (simulated)" and "Simulate a declined card" instead of a card form, and no money moves. The API refuses to start with simulated payments in production unless `ALLOW_SIMULATED_PAYMENTS=true`, which only the local Docker stack sets.
+
+To use **Stripe test mode**, set these in `apps/api/.env` and restart the API:
+
+```bash
+STRIPE_SECRET_KEY=sk_test_...        # dashboard.stripe.com/test/apikeys
+STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...      # printed by the command below
+stripe listen --forward-to localhost:4000/api/v1/payments/webhook
+```
+
+Card numbers such as `4242 4242 4242 4242` (success) and `4000 0000 0000 0002` (declined) work in test mode.
+
+### Background jobs
+
+BullMQ queues in Redis (`gp:bull:*`):
+
+| Queue         | Job           | What it does                                         |
+| ------------- | ------------- | ---------------------------------------------------- |
+| `orders`      | `payment`     | Process a verified payment webhook (once per event)  |
+| `orders`      | `expire`      | Expire an order still unpaid when its window ends    |
+| `maintenance` | `sweep-holds` | Job scheduler, every 2 s: release expired seat holds |
+
+By default the API process runs the workers (`RUN_WORKERS=true`). To scale them separately, run `npm run start:worker -w @gatepass/api` (or `dev:worker`) and set `RUN_WORKERS=false` on the API. The full Docker stack does exactly this, with a `worker` container.
 
 ### Tests
 

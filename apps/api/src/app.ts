@@ -17,6 +17,9 @@ import { catalogRouter } from './modules/events/events.routes.js';
 import { holdsRouter } from './modules/holds/holds.routes.js';
 import type { HoldsService } from './modules/holds/holds.service.js';
 import { orgsRouter } from './modules/orgs/orgs.routes.js';
+import { ordersRouter, paymentWebhook } from './modules/orders/orders.routes.js';
+import type { OrderJobs, OrdersService } from './modules/orders/orders.service.js';
+import type { PaymentProvider } from './modules/payments/provider.js';
 import { OrgsService } from './modules/orgs/orgs.service.js';
 import { healthRouter, type HealthCheck } from './routes/health.js';
 
@@ -33,15 +36,24 @@ export interface AppDependencies {
   logger: Logger;
   config: AppConfig;
   healthChecks: Record<string, HealthCheck>;
-  /** Built outside the app because Socket.IO and the sweeper share it. */
+  /** Built outside the app because Socket.IO and the job workers share them. */
   holds: HoldsService;
+  orders: OrdersService;
+  payments: { provider: PaymentProvider; jobs: OrderJobs };
 }
 
 /**
  * Builds the Express app from injected dependencies so it can be exercised
  * in tests without a listening socket.
  */
-export function createApp({ logger, config, healthChecks, holds }: AppDependencies): Express {
+export function createApp({
+  logger,
+  config,
+  healthChecks,
+  holds,
+  orders,
+  payments,
+}: AppDependencies): Express {
   const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
   const authenticate = createAuthenticate(signer);
   const authService = new AuthService(signer, config.REFRESH_TOKEN_TTL_DAYS, logger);
@@ -58,6 +70,8 @@ export function createApp({ logger, config, healthChecks, holds }: AppDependenci
   app.use(pinoHttp({ logger, genReqId: genRequestId }));
   app.use(helmet());
   app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
+  // Before the JSON parser: signature checks need the raw body.
+  app.post('/api/v1/payments/webhook', ...paymentWebhook(payments.provider, payments.jobs, logger));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 
@@ -72,6 +86,7 @@ export function createApp({ logger, config, healthChecks, holds }: AppDependenci
   api.use('/orgs', orgsRouter(new OrgsService(), authenticate));
   api.use('/events', catalogRouter(new CatalogService()));
   api.use('/events/:eventId', holdsRouter(holds, authenticate));
+  api.use(ordersRouter(orders, payments.provider, authenticate));
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

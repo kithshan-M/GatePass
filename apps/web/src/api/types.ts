@@ -136,3 +136,48 @@ export interface CatalogResult {
   total: number;
   totalPages: number;
 }
+
+export type OrderStatus = 'pending_payment' | 'paid' | 'expired' | 'cancelled' | 'failed';
+
+export type OrderItem =
+  | {
+      kind: 'seat';
+      seatId: string;
+      section: string;
+      row: string;
+      number: number;
+      tierName: string | null;
+      price: number;
+    }
+  | {
+      kind: 'standing';
+      sectionId: string;
+      section: string;
+      quantity: number;
+      tierName: string | null;
+      unitPrice: number;
+      price: number;
+    };
+
+export interface Order {
+  id: string;
+  reference: string;
+  status: OrderStatus;
+  eventId: string;
+  event: { title: string; startsAt: string; venue: string; timezone: string };
+  items: OrderItem[];
+  ticketCount: number;
+  total: number;
+  currency: string;
+  payment: { provider: 'stripe' | 'simulated' | 'none'; clientSecret?: string; lastError?: string };
+  expiresAt: string;
+  paidAt: string | null;
+  failureReason: string | null;
+  refundedAt: string | null;
+  createdAt: string;
+}
+
+export interface PaymentConfig {
+  provider: 'stripe' | 'simulated';
+  publishableKey: string | null;
+}

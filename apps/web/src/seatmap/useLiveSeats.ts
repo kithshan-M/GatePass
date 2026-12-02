@@ -12,6 +12,8 @@ interface SeatChange {
   eventId: string;
   held: string[];
   released: string[];
+  /** Seats bought at checkout; present only when some were. */
+  sold?: string[];
   ga: Record<string, number>;
 }
 
@@ -31,7 +33,15 @@ export function applyChange(state: Data, change: Omit<SeatChange, 'eventId'>): D
   const held = new Set(state.held);
   change.held.forEach((id) => held.add(id));
   change.released.forEach((id) => held.delete(id));
-  return { ...state, held, ga: { ...state.ga, ...change.ga } };
+  let sold = state.sold;
+  if (change.sold?.length) {
+    sold = new Set(state.sold);
+    for (const id of change.sold) {
+      sold.add(id);
+      held.delete(id);
+    }
+  }
+  return { held, sold, ga: { ...state.ga, ...change.ga } };
 }
 
 /**

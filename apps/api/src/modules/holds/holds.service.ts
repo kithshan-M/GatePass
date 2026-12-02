@@ -10,6 +10,8 @@ import type { HoldChanges, HoldResult, HoldStore, Snapshot } from './holdStore.j
 export interface SeatChange {
   held: string[];
   released: string[];
+  /** Seats bought at checkout. Present only when some were. */
+  sold?: string[];
   ga: Record<string, number>;
 }
 
@@ -112,6 +114,35 @@ export class HoldsService {
     return this.myHold(eventId, userId);
   }
 
+  /** Throws NOT_ON_SALE unless tickets for the event can be bought right now. */
+  async assertOnSale(eventId: string) {
+    this.requireOnSale(await this.load(eventId));
+  }
+
+  /**
+   * Turns a paid order's items into sold seats, atomically, and tells viewers.
+   * Fails (changing nothing) if any seat was taken by someone else meanwhile.
+   */
+  async commitOrder(
+    eventId: string,
+    userId: string,
+    orderId: string,
+    items: { seatIds: string[]; standing: { sectionId: string; quantity: number }[] },
+  ) {
+    const event = await this.load(eventId);
+    const standing = items.standing.map((s) => {
+      const section = event.sections.get(s.sectionId);
+      return {
+        sectionId: s.sectionId,
+        quantity: s.quantity,
+        capacity: section?.kind === 'ga' ? section.capacity : 0,
+      };
+    });
+    const result = await this.store.commit(eventId, userId, orderId, items.seatIds, standing);
+    this.publish(eventId, event, result);
+    return result;
+  }
+
   /** Called by the sweeper after it releases expired holds. */
   async announce(eventId: string, changes: HoldChanges) {
     if (changes.released.length === 0 && Object.keys(changes.ga).length === 0) return;
@@ -198,7 +229,15 @@ export class HoldsService {
 
   private publish(eventId: string, event: LoadedEvent, changes: HoldChanges) {
     const gaIds = Object.keys(changes.ga);
-    if (changes.held.length === 0 && changes.released.length === 0 && gaIds.length === 0) return;
+    const sold = changes.sold ?? [];
+    if (
+      changes.held.length === 0 &&
+      changes.released.length === 0 &&
+      sold.length === 0 &&
+      gaIds.length === 0
+    ) {
+      return;
+    }
     const ga: Record<string, number> = {};
     for (const id of gaIds) {
       const section = event.sections.get(id);
@@ -206,7 +245,12 @@ export class HoldsService {
       if (section?.kind === 'ga')
         ga[id] = Math.max(section.capacity - counts.held - counts.sold, 0);
     }
-    this.broadcaster.seatsChanged(eventId, { held: changes.held, released: changes.released, ga });
+    this.broadcaster.seatsChanged(eventId, {
+      held: changes.held,
+      released: changes.released,
+      ...(sold.length > 0 ? { sold } : {}),
+      ga,
+    });
   }
 
   /** The shopper's hold, priced from the event's tiers. */

@@ -4,6 +4,8 @@ import { RequireAuth } from './auth/RequireAuth';
 import { Layout } from './components/Layout';
 import { CatalogPage } from './pages/CatalogPage';
 import { HomePage } from './pages/HomePage';
+import { OrderPage } from './pages/OrderPage';
+import { OrdersPage } from './pages/OrdersPage';
 import { OrgEventPage } from './pages/OrgEventPage';
 import { OrgEventsPage } from './pages/OrgEventsPage';
 import { PublicEventPage } from './pages/PublicEventPage';
@@ -68,6 +70,22 @@ export function App() {
             element={
               <RequireAuth>
                 <OrgEventPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orders"
+            element={
+              <RequireAuth>
+                <OrdersPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orders/:orderId"
+            element={
+              <RequireAuth>
+                <OrderPage />
               </RequireAuth>
             }
           />

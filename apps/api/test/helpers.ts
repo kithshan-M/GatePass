@@ -1,6 +1,6 @@
 import { createApp, type AppConfig, type AppDependencies } from '../src/app.js';
 import { createLogger } from '../src/lib/logger.js';
-import { buildHolds } from './redis.js';
+import { buildServices } from './redis.js';
 
 export const testConfig: AppConfig = {
   CORS_ORIGINS: ['http://localhost:5173'],
@@ -10,14 +10,22 @@ export const testConfig: AppConfig = {
   COOKIE_SECURE: false,
 };
 
-export function buildTestApp(overrides: Partial<AppDependencies> = {}) {
+/**
+ * Pass `services` (from buildServices) to share holds/orders with the test;
+ * otherwise fresh ones are built. Redis connects lazily, only for tests that use it.
+ */
+export function buildTestApp(
+  overrides: Partial<AppDependencies> & { services?: ReturnType<typeof buildServices> } = {},
+) {
+  const { services = buildServices(), ...rest } = overrides;
   return createApp({
     logger: createLogger({ level: 'silent' }),
     config: testConfig,
     healthChecks: { mongo: async () => {}, redis: async () => {} },
-    // Redis connects lazily, only for tests that hold seats.
-    holds: overrides.holds ?? buildHolds().holds,
-    ...overrides,
+    holds: services.holds,
+    orders: services.orders,
+    payments: { provider: services.provider, jobs: services.jobs },
+    ...rest,
   });
 }
 

@@ -6,7 +6,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../src/lib/logger.js';
 import { attachRealtime, SocketBroadcaster } from '../src/realtime/socket.js';
 import { buildTestApp, signUp } from './helpers.js';
-import { RecordingBroadcaster, TEST_PREFIX, buildHolds, requireRedis, testRedis } from './redis.js';
+import {
+  RecordingBroadcaster,
+  TEST_PREFIX,
+  buildHolds,
+  buildServices,
+  requireRedis,
+  testRedis,
+} from './redis.js';
 
 beforeAll(requireRedis);
 
@@ -190,7 +197,7 @@ async function publishEvent(
 
 describe('hold API', () => {
   const broadcaster = new RecordingBroadcaster();
-  const app = buildTestApp({ holds: buildHolds({ broadcaster }).holds });
+  const app = buildTestApp({ services: buildServices({ broadcaster }) });
   let eventId: string;
   let orgId: string;
   let venueId: string;
@@ -364,8 +371,9 @@ describe('real-time updates (Socket.IO)', () => {
 
   beforeEach(async () => {
     const broadcaster = new SocketBroadcaster();
-    const { holds } = buildHolds({ broadcaster });
-    app = buildTestApp({ holds });
+    const services = buildServices({ broadcaster });
+    const { holds } = services;
+    app = buildTestApp({ services });
     server = createServer(app);
     const io = attachRealtime(server, {
       holds,

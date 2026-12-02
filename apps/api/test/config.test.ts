@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/env.js';
 
 const required = { JWT_ACCESS_SECRET: 'x'.repeat(32) };
+const stripeKeys = {
+  STRIPE_SECRET_KEY: 'sk_test_123',
+  STRIPE_PUBLISHABLE_KEY: 'pk_test_123',
+  STRIPE_WEBHOOK_SECRET: 'whsec_123',
+};
+/** Production needs real payments configured. */
+const production = { ...required, ...stripeKeys, NODE_ENV: 'production' };
 
 describe('loadConfig', () => {
   it('applies defaults', () => {
@@ -43,11 +50,34 @@ describe('loadConfig', () => {
   });
 
   it('defaults COOKIE_SECURE from NODE_ENV and honours an explicit value', () => {
-    expect(loadConfig({ ...required, NODE_ENV: 'production' }).COOKIE_SECURE).toBe(true);
+    expect(loadConfig({ ...production }).COOKIE_SECURE).toBe(true);
     expect(loadConfig({ ...required, NODE_ENV: 'development' }).COOKIE_SECURE).toBe(false);
-    expect(
-      loadConfig({ ...required, NODE_ENV: 'production', COOKIE_SECURE: 'false' }).COOKIE_SECURE,
-    ).toBe(false);
+    expect(loadConfig({ ...production, COOKIE_SECURE: 'false' }).COOKIE_SECURE).toBe(false);
+  });
+
+  it('simulates payments without Stripe keys, and uses Stripe when they are set', () => {
+    expect(loadConfig(required).PAYMENT_PROVIDER).toBe('simulated');
+    expect(loadConfig({ ...required, ...stripeKeys }).PAYMENT_PROVIDER).toBe('stripe');
+  });
+
+  it('requires every Stripe key when Stripe is chosen', () => {
+    expect(() => loadConfig({ ...required, PAYMENT_PROVIDER: 'stripe' })).toThrowError(
+      /STRIPE_SECRET_KEY[\s\S]*STRIPE_PUBLISHABLE_KEY[\s\S]*STRIPE_WEBHOOK_SECRET/,
+    );
+    expect(() => loadConfig({ ...required, STRIPE_SECRET_KEY: 'sk_test_x' })).toThrowError(
+      /STRIPE_PUBLISHABLE_KEY/,
+    );
+    expect(() => loadConfig({ ...required, STRIPE_SECRET_KEY: 'not-a-key' })).toThrowError(
+      /sk_test_/,
+    );
+  });
+
+  it('refuses simulated payments in production unless explicitly allowed', () => {
+    expect(() => loadConfig({ ...required, NODE_ENV: 'production' })).toThrowError(
+      /simulated payments are not allowed in production/,
+    );
+    const allowed = { ...required, NODE_ENV: 'production', ALLOW_SIMULATED_PAYMENTS: 'true' };
+    expect(loadConfig(allowed).PAYMENT_PROVIDER).toBe('simulated');
   });
 
   it('reports every invalid variable', () => {

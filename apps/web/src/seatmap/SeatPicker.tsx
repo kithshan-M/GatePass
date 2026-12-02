@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router';
-import type { PublicEvent } from '../api/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { ApiError, api } from '../api/client';
+import type { Order, PublicEvent } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { TierLegend, tierColor } from '../components/events';
 import { formatMoney } from '../lib/money';
@@ -16,6 +17,36 @@ export function SeatPicker({ event }: { event: PublicEvent }) {
   const live = useLiveSeats(event.id);
   const my = useMyHold(event.id, signedIn);
   const [askToSignIn, setAskToSignIn] = useState(false);
+  const navigate = useNavigate();
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  /** Same key while the selection is unchanged, so retries return the same order. */
+  const checkoutKey = useRef<{ key: string; selection: string } | null>(null);
+
+  async function checkout() {
+    if (!my.hold) return;
+    const selection = JSON.stringify([
+      my.hold.seats.map((s) => s.id),
+      my.hold.standing.map((s) => [s.sectionId, s.quantity]),
+    ]);
+    if (checkoutKey.current?.selection !== selection) {
+      checkoutKey.current = { key: crypto.randomUUID(), selection };
+    }
+    setCheckingOut(true);
+    setCheckoutError(null);
+    try {
+      const { order } = await api<{ order: Order }>(`/events/${event.id}/checkout`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': checkoutKey.current.key },
+      });
+      navigate(`/orders/${order.id}`);
+    } catch (err) {
+      setCheckoutError(
+        err instanceof ApiError ? err.message : 'Could not start checkout. Please try again.',
+      );
+      setCheckingOut(false);
+    }
+  }
 
   const mine = useMemo(() => new Set(my.hold?.seats.map((s) => s.id)), [my.hold]);
   const seatStatus = useCallback(
@@ -135,6 +166,9 @@ export function SeatPicker({ event }: { event: PublicEvent }) {
             busy={my.busy}
             onRelease={my.releaseSeat}
             onReleaseAll={my.releaseAll}
+            onCheckout={() => void checkout()}
+            checkingOut={checkingOut}
+            checkoutError={checkoutError}
           />
           <p className="muted small">
             Pick up to {event.maxTicketsPerOrder} tickets. Click a seat again to let it go.
@@ -163,11 +197,17 @@ function HoldSummary({
   busy,
   onRelease,
   onReleaseAll,
+  onCheckout,
+  checkingOut,
+  checkoutError,
 }: {
   hold: Hold | null;
   busy: boolean;
   onRelease: (seatId: string) => Promise<boolean>;
   onReleaseAll: () => Promise<boolean>;
+  onCheckout: () => void;
+  checkingOut: boolean;
+  checkoutError: string | null;
 }) {
   if (!hold || hold.ticketCount === 0) {
     return (
@@ -216,26 +256,41 @@ function HoldSummary({
         </span>
         <strong>{formatMoney(hold.subtotal, hold.currency)}</strong>
       </p>
+      {checkoutError && (
+        <p className="alert" role="alert">
+          {checkoutError}
+        </p>
+      )}
       <div className="form-actions">
-        <button type="button" className="button" disabled title="Checkout is not available yet">
-          Continue to checkout
+        <button
+          type="button"
+          className="button"
+          disabled={busy || checkingOut}
+          onClick={onCheckout}
+        >
+          {checkingOut ? 'Starting checkout…' : 'Continue to checkout'}
         </button>
         <button
           type="button"
           className="link-button"
-          disabled={busy}
+          disabled={busy || checkingOut}
           onClick={() => void onReleaseAll()}
         >
           Release all
         </button>
       </div>
-      <p className="muted small">Checkout is not available yet.</p>
     </div>
   );
 }
 
 /** "Seats held for 9:41". Announced to screen readers once a minute, not every second. */
-export function Countdown({ expiresAt }: { expiresAt: string }) {
+export function Countdown({
+  expiresAt,
+  label = 'Seats held for',
+}: {
+  expiresAt: string;
+  label?: string;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -248,12 +303,12 @@ export function Countdown({ expiresAt }: { expiresAt: string }) {
   return (
     <p className={`countdown${urgent ? ' countdown--urgent' : ''}`}>
       <span aria-hidden="true">
-        Seats held for {minutes}:{String(seconds).padStart(2, '0')}
+        {label} {minutes}:{String(seconds).padStart(2, '0')}
       </span>
       <span className="sr-only" aria-live="polite">
         {left === 0
-          ? 'Your seats have been released.'
-          : `Seats held for ${minutes > 0 ? `${minutes} minute${minutes === 1 ? '' : 's'}` : 'less than a minute'}.`}
+          ? 'Time is up.'
+          : `${label} ${minutes > 0 ? `${minutes} minute${minutes === 1 ? '' : 's'}` : 'less than a minute'}.`}
       </span>
     </p>
   );

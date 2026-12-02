@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
+import { createLogger } from '../src/lib/logger.js';
 import { HoldStore } from '../src/modules/holds/holdStore.js';
+import { OrdersService, type OrderJobs } from '../src/modules/orders/orders.service.js';
+import type { PaymentEvent, PaymentProvider } from '../src/modules/payments/provider.js';
+import { SimulatedProvider } from '../src/modules/payments/simulated.js';
 import {
   HoldsService,
   type SeatBroadcaster,
@@ -74,4 +78,39 @@ export function buildHolds(opts: { ttlSeconds?: number; broadcaster?: SeatBroadc
     cacheMs: 0,
   });
   return { store, holds, broadcaster };
+}
+
+/** Runs payment jobs immediately and records expiry schedules, instead of BullMQ. */
+export class InlineJobs implements OrderJobs {
+  orders: OrdersService | null = null;
+  readonly expiries: { orderId: string; at: Date }[] = [];
+  readonly payments: PaymentEvent[] = [];
+
+  async processPayment(event: PaymentEvent) {
+    this.payments.push(event);
+    await this.orders!.handlePaymentEvent(event);
+  }
+
+  async scheduleExpiry(orderId: string, at: Date) {
+    this.expiries.push({ orderId, at });
+  }
+}
+
+/** Holds, orders and (by default simulated) payments wired like production. */
+export function buildServices(
+  opts: { broadcaster?: SeatBroadcaster; provider?: PaymentProvider; graceSeconds?: number } = {},
+) {
+  const { store, holds, broadcaster } = buildHolds({ broadcaster: opts.broadcaster });
+  const provider = opts.provider ?? new SimulatedProvider(testRedis(), TEST_PREFIX);
+  const jobs = new InlineJobs();
+  const orders = new OrdersService({
+    holds,
+    store,
+    provider,
+    jobs,
+    graceSeconds: opts.graceSeconds ?? 300,
+    logger: createLogger({ level: 'silent' }),
+  });
+  jobs.orders = orders;
+  return { store, holds, broadcaster, provider, jobs, orders };
 }

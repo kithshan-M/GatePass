@@ -15,6 +15,7 @@ export function Layout() {
           <Link to="/events">Events</Link>
           {state.status === 'authenticated' ? (
             <>
+              <Link to="/orders">My orders</Link>
               <Link to="/orgs">Organizations</Link>
               <span className="muted">{state.user.name}</span>
               <button

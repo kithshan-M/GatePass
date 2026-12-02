@@ -28,6 +28,7 @@ local gaTouched = {}
 local function k(name) return P .. name end
 local function userSeats(u) return P .. 'u:' .. u .. ':seats' end
 local function userGa(u) return P .. 'u:' .. u .. ':ga' end
+local function userExtended(u) return P .. 'u:' .. u .. ':extended' end
 
 local function gaCount(u)
   local total = 0
@@ -50,6 +51,7 @@ local function releaseUser(u)
     gaTouched[ga[i]] = true
   end
   redis.call('DEL', userGa(u))
+  redis.call('DEL', userExtended(u))
   redis.call('ZREM', k('exp'), u)
 end
 
@@ -74,6 +76,7 @@ end
 local function stopTimerIfEmpty(u)
   if redis.call('SCARD', userSeats(u)) == 0 and redis.call('HLEN', userGa(u)) == 0 then
     redis.call('ZREM', k('exp'), u)
+    redis.call('DEL', userExtended(u))
   end
 end
 
@@ -170,6 +173,84 @@ releaseUser(ARGV[3])
 return reply({ ok = true })
 `;
 
+/**
+ * ARGV: prefix, now, user, graceMs. When checkout starts, makes sure the hold
+ * lasts at least `grace` longer. Only once per hold, so repeated checkouts
+ * can't keep seats forever.
+ */
+const EXTEND_ONCE = `${COMMON}
+local u, grace = ARGV[3], tonumber(ARGV[4])
+local e = redis.call('ZSCORE', k('exp'), u)
+if not e then return reply({ ok = false, reason = 'empty' }) end
+e = tonumber(e)
+if redis.call('EXISTS', userExtended(u)) == 0 then
+  if now + grace > e then
+    e = now + grace
+    redis.call('ZADD', k('exp'), e, u)
+  end
+  redis.call('SET', userExtended(u), '1')
+end
+local ms = e - now + 60000
+for _, key in ipairs({ userSeats(u), userGa(u), userExtended(u) }) do redis.call('PEXPIRE', key, ms) end
+return reply({ ok = true, expiresAt = e })
+`;
+
+/**
+ * ARGV: prefix, now, user, orderId, seatCount, seatId..., then (sectionId, quantity, capacity)...
+ *
+ * Turns a paid order into sold seats. A seat can be sold if the buyer still
+ * holds it, or if nobody does (their hold expired but the seat is still free).
+ * All or nothing. Idempotent per order, so a repeated webhook can't sell twice.
+ * Whatever else the buyer was holding is released.
+ */
+const COMMIT = `${COMMON}
+local u, order, n = ARGV[3], ARGV[4], tonumber(ARGV[5])
+local done = k('order:' .. order)
+if redis.call('EXISTS', done) == 1 then return reply({ ok = true, already = true }) end
+
+local unavailable = {}
+for i = 6, 5 + n do
+  local s = ARGV[i]
+  local holder = redis.call('HGET', k('holder'), s)
+  if redis.call('SISMEMBER', k('sold'), s) == 1 or (holder and holder ~= u) then
+    table.insert(unavailable, s)
+  end
+end
+local standing = {}
+local i = 6 + n
+while i + 2 <= #ARGV do
+  local sec, qty, cap = ARGV[i], tonumber(ARGV[i + 1]), tonumber(ARGV[i + 2])
+  local mine = tonumber(redis.call('HGET', userGa(u), sec) or '0')
+  local held = tonumber(redis.call('HGET', k('gaheld'), sec) or '0')
+  local soldCount = tonumber(redis.call('HGET', k('gasold'), sec) or '0')
+  if qty > cap - soldCount - (held - mine) then table.insert(unavailable, 'standing:' .. sec) end
+  table.insert(standing, { sec, qty, mine })
+  i = i + 3
+end
+if #unavailable > 0 then return reply({ ok = false, reason = 'unavailable', unavailable = unavailable }) end
+
+local sold = {}
+for j = 6, 5 + n do
+  local s = ARGV[j]
+  if redis.call('HGET', k('holder'), s) == u then redis.call('HDEL', k('holder'), s) end
+  redis.call('SREM', userSeats(u), s)
+  redis.call('SADD', k('sold'), s)
+  table.insert(sold, s)
+end
+for _, g in ipairs(standing) do
+  redis.call('HINCRBY', k('gasold'), g[1], g[2])
+  if g[3] > 0 then
+    redis.call('HINCRBY', k('gaheld'), g[1], -g[3])
+    redis.call('HDEL', userGa(u), g[1])
+  end
+  gaTouched[g[1]] = true
+end
+releaseUser(u)
+-- Remember the commit (for idempotency) well past any webhook retry window.
+redis.call('SET', done, '1', 'PX', 2592000000)
+return reply({ ok = true, sold = sold })
+`;
+
 /** ARGV: prefix, now, user ('' for anonymous). Returns the full state of one event. */
 const SNAPSHOT = `${COMMON}
 local u = ARGV[3]
@@ -216,6 +297,8 @@ export interface GaCounts {
 export interface HoldChanges {
   held: string[];
   released: string[];
+  /** Seats that became sold (checkout). */
+  sold?: string[];
   ga: Record<string, GaCounts>;
 }
 
@@ -263,7 +346,16 @@ export class HoldStore {
     private readonly redis: Redis,
     private readonly prefix = 'gp:',
   ) {
-    const scripts = { HOLD_SEATS, RELEASE_SEATS, SET_GA, RELEASE_ALL, SNAPSHOT, SWEEP };
+    const scripts = {
+      HOLD_SEATS,
+      RELEASE_SEATS,
+      SET_GA,
+      RELEASE_ALL,
+      SNAPSHOT,
+      SWEEP,
+      EXTEND_ONCE,
+      COMMIT,
+    };
     // ioredis sends each script once, then calls it by SHA (EVALSHA).
     for (const [name, lua] of Object.entries(scripts)) {
       if (!(name in this.redis)) this.redis.defineCommand(name, { numberOfKeys: 0, lua });
@@ -352,6 +444,37 @@ export class HoldStore {
 
   async releaseAll(eventId: string, userId: string) {
     return this.changes(await this.run('RELEASE_ALL', eventId, [userId]));
+  }
+
+  /** Returns the hold's (possibly extended) expiry, or null if the shopper holds nothing. */
+  async extendOnce(eventId: string, userId: string, graceMs: number): Promise<number | null> {
+    const r = await this.run('EXTEND_ONCE', eventId, [userId, graceMs]);
+    if (!r.ok || !r.expiresAt) return null;
+    // If the index still has the old, earlier expiry, the sweeper wakes early,
+    // finds nothing due and re-indexes the event. Harmless.
+    await this.track(eventId, r.expiresAt);
+    return r.expiresAt;
+  }
+
+  async commit(
+    eventId: string,
+    userId: string,
+    orderId: string,
+    seatIds: string[],
+    standing: { sectionId: string; quantity: number; capacity: number }[],
+  ): Promise<({ ok: true } | { ok: false; unavailable: string[] }) & HoldChanges> {
+    const args = [
+      userId,
+      orderId,
+      seatIds.length,
+      ...seatIds,
+      ...standing.flatMap((s) => [s.sectionId, s.quantity, s.capacity]),
+    ];
+    const r = await this.run('COMMIT', eventId, args);
+    const changes = { ...this.changes(r), sold: list(r.sold) };
+    return r.ok
+      ? { ok: true, ...changes }
+      : { ok: false, unavailable: list(r.unavailable), ...changes };
   }
 
   async snapshot(eventId: string, userId?: string): Promise<Snapshot> {

@@ -1,4 +1,5 @@
 import type { Server as HttpServer } from 'node:http';
+import type { Emitter } from '@socket.io/redis-emitter';
 import { Server, type ServerOptions } from 'socket.io';
 import { AppError } from '../lib/errors.js';
 import type { Logger } from '../lib/logger.js';
@@ -8,6 +9,19 @@ import type { HoldsService, SeatBroadcaster, SeatChange } from '../modules/holds
 /** Most events one connection may watch at once (a page normally watches one). */
 const MAX_WATCHED = 5;
 const room = (eventId: string) => `event:${eventId}`;
+
+/**
+ * For processes without a Socket.IO server (the standalone job worker):
+ * publishes through Redis, and the API instances' Redis adapter delivers to
+ * the connected viewers.
+ */
+export class RedisEmitterBroadcaster implements SeatBroadcaster {
+  constructor(private readonly emitter: Emitter) {}
+
+  seatsChanged(eventId: string, change: SeatChange) {
+    this.emitter.to(room(eventId)).emit('seats:changed', { eventId, ...change });
+  }
+}
 
 /**
  * Pushes seat changes to viewers. Created before Socket.IO exists so services

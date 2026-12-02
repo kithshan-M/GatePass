@@ -1,6 +1,6 @@
 import { emptySeatMap } from '@gatepass/seatmap';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PublicEvent } from '../api/types';
 import { AuthProvider } from '../auth/AuthContext';
@@ -115,6 +115,76 @@ describe('applyChange', () => {
     );
     expect([...next.held].sort()).toEqual(['b', 'c']);
     expect(next.ga).toEqual({ pit: 4, lawn: 9 });
+  });
+
+  it('marks bought seats as sold and no longer held', () => {
+    const next = applyChange(
+      { held: new Set(['a', 'b']), sold: new Set(['z']), ga: {} },
+      { held: [], released: [], sold: ['a'], ga: {} },
+    );
+    expect([...next.held]).toEqual(['b']);
+    expect([...next.sold].sort()).toEqual(['a', 'z']);
+  });
+});
+
+describe('checkout from the seat picker', () => {
+  it('starts checkout with an idempotency key that is reused on retry', async () => {
+    document.cookie = `gp_session=${Date.now() + 600_000}; path=/`;
+    const held = {
+      ...emptyHold,
+      seats: [
+        {
+          id: 'front/A-1',
+          section: 'Front',
+          row: 'A',
+          number: 1,
+          accessible: false,
+          tier: null,
+          price: 5000,
+        },
+      ],
+      ticketCount: 1,
+      subtotal: 5000,
+      expiresAt: new Date(Date.now() + 9 * 60_000).toISOString(),
+    };
+    let checkoutCalls = 0;
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === '/api/v1/auth/me') {
+        return json(200, { user: { id: 'u1', email: 'a@b.c', name: 'Ada' }, memberships: [] });
+      }
+      if (url === '/api/v1/events/e1/checkout') {
+        // The first attempt fails (e.g. a network blip), the retry succeeds.
+        return ++checkoutCalls === 1
+          ? json(503, { error: { code: 'UNAVAILABLE', message: 'Try again' } })
+          : json(201, { order: { id: 'o1' } });
+      }
+      return json(200, { hold: held });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/events/e1']}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/events/e1" element={<SeatPicker event={event} />} />
+            <Route path="/orders/:id" element={<p>Order page</p>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue to checkout' }));
+    expect(await screen.findByText('Try again')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }));
+    expect(await screen.findByText('Order page')).toBeTruthy();
+
+    const keys = fetchMock.mock.calls
+      .filter(([url]) => url === '/api/v1/events/e1/checkout')
+      .map(([, init]) => (init as RequestInit).headers as Record<string, string>)
+      .map((h) => h['Idempotency-Key']);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
   });
 });
 

@@ -1075,3 +1075,59 @@ textarea:disabled {
   color: var(--danger);
   font-weight: 600;
 }
+
+/* ---------- Checkout and orders ---------- */
+
+.checkout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.checkout-grid .card {
+  margin: 0;
+}
+
+@media (max-width: 800px) {
+  .checkout-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pay-button {
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.payment-error {
+  margin-top: 1rem;
+}
+
+.cancel-order {
+  margin-top: 1rem;
+  color: var(--muted);
+}
+
+.success-panel {
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border));
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin: 0 0 1.25rem;
+}
+
+.order--paid {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.order--pending_payment {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.order--failed {
+  color: var(--danger);
+  border-color: var(--danger);
+}

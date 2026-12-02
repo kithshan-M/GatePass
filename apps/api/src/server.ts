@@ -1,13 +1,11 @@
 import { createServer } from 'node:http';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { createApp } from './app.js';
+import { createServices } from './bootstrap.js';
 import { loadConfig } from './config/env.js';
 import { createLogger } from './lib/logger.js';
-import { connectMongo, disconnectMongo, pingMongo } from './lib/mongo.js';
-import { createRedis, pingRedis } from './lib/redis.js';
-import { HoldStore } from './modules/holds/holdStore.js';
-import { HoldsService } from './modules/holds/holds.service.js';
-import { startHoldSweeper } from './modules/holds/sweeper.js';
+import { pingMongo } from './lib/mongo.js';
+import { pingRedis } from './lib/redis.js';
 import { SocketBroadcaster, attachRealtime } from './realtime/socket.js';
 
 async function main(): Promise<void> {
@@ -17,22 +15,9 @@ async function main(): Promise<void> {
     pretty: config.NODE_ENV === 'development',
   });
 
-  const redis = createRedis(config.REDIS_URL, logger);
-  await Promise.all([
-    connectMongo(config.MONGO_URI, logger).catch((err: unknown) => {
-      throw new Error('Failed to connect to MongoDB', { cause: err });
-    }),
-    redis.connect().catch((err: unknown) => {
-      throw new Error('Failed to connect to Redis', { cause: err });
-    }),
-  ]);
-
-  const store = new HoldStore(redis);
   const broadcaster = new SocketBroadcaster();
-  const holds = new HoldsService(store, broadcaster, {
-    ttlSeconds: config.HOLD_TTL_SECONDS,
-    logger,
-  });
+  const services = await createServices(config, logger, broadcaster);
+  const { redis, holds, orders, provider, jobs } = services;
 
   const app = createApp({
     logger,
@@ -42,12 +27,14 @@ async function main(): Promise<void> {
       redis: () => pingRedis(redis),
     },
     holds,
+    orders,
+    payments: { provider, jobs },
   });
 
   const server = createServer(app);
 
-  // The Redis adapter relays broadcasts between API instances, so a viewer
-  // connected to any instance sees seat changes made through any other.
+  // The Redis adapter relays broadcasts between API instances (and from the
+  // standalone worker), so every viewer sees every seat change.
   const pub = redis.duplicate();
   const sub = redis.duplicate();
   await Promise.all([pub.connect(), sub.connect()]);
@@ -58,7 +45,8 @@ async function main(): Promise<void> {
     adapter: createAdapter(pub, sub),
   });
   broadcaster.attach(io);
-  const stopSweeper = startHoldSweeper({ store, holds, logger });
+
+  const stopWorkers = config.RUN_WORKERS ? await services.startWorkers() : async () => {};
 
   server.listen(config.PORT, () => {
     logger.info({ port: config.PORT, env: config.NODE_ENV }, 'GatePass API listening');
@@ -76,10 +64,10 @@ async function main(): Promise<void> {
     }, 10_000);
     forceExit.unref();
 
-    stopSweeper();
-    // Closes socket connections and the HTTP server.
+    // Finish in-flight jobs, then stop taking requests and connections.
+    await stopWorkers();
     await new Promise<void>((resolve) => io.close(() => resolve()));
-    await Promise.allSettled([disconnectMongo(), redis.quit(), pub.quit(), sub.quit()]);
+    await Promise.allSettled([services.close(), pub.quit(), sub.quit()]);
     logger.info('Shutdown complete');
     process.exit(0);
   };
