@@ -26,7 +26,24 @@ interface CanvasProps {
   onSelect?: (id: string | null) => void;
   onMove?: (id: string, x: number, y: number) => void;
   onSeat?: (sectionId: string, key: string, tool: 'remove' | 'accessible', on: boolean) => void;
+  /** Booking mode: the live status of each seat. */
+  seatStatus?: (seatId: string) => SeatStatus;
+  /** Booking mode: called when an available (or your own) seat is clicked. */
+  onSeatPick?: (seatId: string) => void;
+  /** Change when seat statuses change, so memoised sections re-render. */
+  statusVersion?: number | string;
+  /** Booking mode: standing places left per standing section. */
+  standingLeft?: Record<string, number>;
 }
+
+export type SeatStatus = 'available' | 'held' | 'mine' | 'sold';
+
+const STATUS_LABEL: Record<SeatStatus, string> = {
+  available: 'Available',
+  held: 'Taken',
+  mine: 'Your seat',
+  sold: 'Sold',
+};
 
 type Drag = { id: string; dx: number; dy: number; pointerId: number };
 type Paint = { sectionId: string; tool: 'remove' | 'accessible'; on: boolean };
@@ -43,6 +60,10 @@ export function SeatMapCanvas({
   onSelect,
   onMove,
   onSeat,
+  seatStatus,
+  onSeatPick,
+  statusVersion = 0,
+  standingLeft,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -156,6 +177,10 @@ export function SeatMapCanvas({
           onKeyDown={onSectionKey}
           onSeatDown={seatDown}
           onSeatEnter={seatEnter}
+          seatStatus={seatStatus}
+          onSeatPick={onSeatPick}
+          statusVersion={statusVersion}
+          standingLeft={standingLeft?.[section.id]}
         />
       ))}
     </svg>
@@ -174,6 +199,11 @@ interface SectionShapeProps {
   onKeyDown: (event: KeyboardEvent, section: Section) => void;
   onSeatDown: (event: PointerEvent, sectionId: string, key: string, state: SeatState) => void;
   onSeatEnter: (event: PointerEvent, sectionId: string, key: string) => void;
+  seatStatus?: (seatId: string) => SeatStatus;
+  onSeatPick?: (seatId: string) => void;
+  /** Not read; changes when statuses change so the memo re-renders. */
+  statusVersion: number | string;
+  standingLeft?: number;
 }
 
 const SectionShape = memo(function SectionShape({
@@ -186,6 +216,9 @@ const SectionShape = memo(function SectionShape({
   onKeyDown,
   onSeatDown,
   onSeatEnter,
+  seatStatus,
+  onSeatPick,
+  standingLeft,
 }: SectionShapeProps) {
   const box = sectionBounds(section);
   const seats = useMemo(() => (section.kind === 'seated' ? gridSeats(section) : []), [section]);
@@ -246,7 +279,11 @@ const SectionShape = memo(function SectionShape({
             x={section.x + section.width / 2}
             y={section.y + SECTION_LABEL_HEIGHT + section.height / 2}
           >
-            {section.capacity.toLocaleString()} standing
+            {standingLeft === undefined
+              ? `${section.capacity.toLocaleString()} standing`
+              : standingLeft === 0
+                ? 'Sold out'
+                : `${standingLeft.toLocaleString()} left`}
           </text>
         </g>
       ) : (
@@ -269,17 +306,29 @@ const SectionShape = memo(function SectionShape({
                 ? 'accessible'
                 : 'normal';
             if (state === 'removed' && !editable) return null;
+            const status = seatStatus?.(seat.id);
+            const pickable =
+              onSeatPick !== undefined && (status === 'available' || status === 'mine');
             return (
               <circle
                 key={seat.key}
-                className={`seat seat--${state}`}
+                className={[
+                  'seat',
+                  `seat--${state}`,
+                  status && `status--${status}`,
+                  pickable && 'is-pickable',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 cx={seat.x}
                 cy={seat.y}
                 r={SEAT_RADIUS}
+                data-seat-id={seat.id}
                 onPointerDown={(e) => onSeatDown(e, section.id, seat.key, state)}
                 onPointerEnter={(e) => onSeatEnter(e, section.id, seat.key)}
+                onClick={pickable ? () => onSeatPick(seat.id) : undefined}
               >
-                <title>{`${section.name} · Row ${seat.row} · Seat ${seat.number}${state === 'accessible' ? ' · Accessible' : ''}${state === 'removed' ? ' · Removed' : ''}`}</title>
+                <title>{`${section.name} · Row ${seat.row} · Seat ${seat.number}${state === 'accessible' ? ' · Accessible' : ''}${state === 'removed' ? ' · Removed' : ''}${status ? ` · ${STATUS_LABEL[status]}` : ''}`}</title>
               </circle>
             );
           })}

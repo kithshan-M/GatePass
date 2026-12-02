@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { afterAll, beforeAll, beforeEach, inject } from 'vitest';
 import { setPasswordHashCostForTests } from '../src/lib/password.js';
+import { clearTestKeys, closeTestRedis } from './redis.js';
 // Registers every model so their indexes exist before tests run.
 import '../src/app.js';
 
@@ -15,8 +16,10 @@ beforeAll(async () => {
 beforeEach(async () => {
   const collections = await mongoose.connection.db!.collections();
   await Promise.all(collections.map((collection) => collection.deleteMany({})));
+  await clearTestKeys();
 });
 
 afterAll(async () => {
   await mongoose.disconnect();
+  await closeTestRedis();
 });

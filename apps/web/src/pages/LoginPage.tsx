@@ -61,7 +61,10 @@ export function LoginPage() {
         </button>
       </form>
       <p className="muted">
-        New to GatePass? <Link to="/register">Create an account</Link>
+        New to GatePass?{' '}
+        <Link to="/register" state={{ from }}>
+          Create an account
+        </Link>
       </p>
     </section>
   );

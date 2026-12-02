@@ -27,6 +27,8 @@ const envSchema = z
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
+    /** How long seats stay reserved for a shopper, from their first pick. */
+    HOLD_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
     /** Defaults to true in production. Must be false for plain-HTTP local setups. */
     COOKIE_SECURE: booleanString.optional(),
   })

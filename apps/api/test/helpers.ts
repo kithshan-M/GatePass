@@ -1,5 +1,6 @@
 import { createApp, type AppConfig, type AppDependencies } from '../src/app.js';
 import { createLogger } from '../src/lib/logger.js';
+import { buildHolds } from './redis.js';
 
 export const testConfig: AppConfig = {
   CORS_ORIGINS: ['http://localhost:5173'],
@@ -14,6 +15,8 @@ export function buildTestApp(overrides: Partial<AppDependencies> = {}) {
     logger: createLogger({ level: 'silent' }),
     config: testConfig,
     healthChecks: { mongo: async () => {}, redis: async () => {} },
+    // Redis connects lazily, only for tests that hold seats.
+    holds: overrides.holds ?? buildHolds().holds,
     ...overrides,
   });
 }

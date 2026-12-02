@@ -14,6 +14,8 @@ import { AuthService } from './modules/auth/auth.service.js';
 import { createAccessTokenSigner } from './modules/auth/tokens.js';
 import { CatalogService } from './modules/events/catalog.service.js';
 import { catalogRouter } from './modules/events/events.routes.js';
+import { holdsRouter } from './modules/holds/holds.routes.js';
+import type { HoldsService } from './modules/holds/holds.service.js';
 import { orgsRouter } from './modules/orgs/orgs.routes.js';
 import { OrgsService } from './modules/orgs/orgs.service.js';
 import { healthRouter, type HealthCheck } from './routes/health.js';
@@ -31,13 +33,15 @@ export interface AppDependencies {
   logger: Logger;
   config: AppConfig;
   healthChecks: Record<string, HealthCheck>;
+  /** Built outside the app because Socket.IO and the sweeper share it. */
+  holds: HoldsService;
 }
 
 /**
  * Builds the Express app from injected dependencies so it can be exercised
  * in tests without a listening socket.
  */
-export function createApp({ logger, config, healthChecks }: AppDependencies): Express {
+export function createApp({ logger, config, healthChecks, holds }: AppDependencies): Express {
   const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
   const authenticate = createAuthenticate(signer);
   const authService = new AuthService(signer, config.REFRESH_TOKEN_TTL_DAYS, logger);
@@ -67,6 +71,7 @@ export function createApp({ logger, config, healthChecks }: AppDependencies): Ex
   api.use('/auth', authRouter(authService, cookieSettings, authenticate));
   api.use('/orgs', orgsRouter(new OrgsService(), authenticate));
   api.use('/events', catalogRouter(new CatalogService()));
+  api.use('/events/:eventId', holdsRouter(holds, authenticate));
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

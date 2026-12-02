@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { Field } from '../components/Field';
 import { useFormError } from '../components/useFormError';
@@ -7,13 +7,15 @@ import { useFormError } from '../components/useFormError';
 export function RegisterPage() {
   const { state, register } = useAuth();
   const navigate = useNavigate();
+  // Back to where the visitor came from, e.g. an event they were booking.
+  const from = (useLocation().state as { from?: string } | null)?.from ?? '/orgs';
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const formError = useFormError();
 
-  if (state.status === 'authenticated') return <Navigate to="/orgs" replace />;
+  if (state.status === 'authenticated') return <Navigate to={from} replace />;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -21,7 +23,7 @@ export function RegisterPage() {
     formError.clear();
     try {
       await register(name, email, password);
-      navigate('/orgs', { replace: true });
+      navigate(from, { replace: true });
     } catch (err) {
       formError.setError(err);
     } finally {
@@ -71,7 +73,10 @@ export function RegisterPage() {
         </button>
       </form>
       <p className="muted">
-        Already have an account? <Link to="/login">Sign in</Link>
+        Already have an account?{' '}
+        <Link to="/login" state={{ from }}>
+          Sign in
+        </Link>
       </p>
     </section>
   );

@@ -1,9 +1,14 @@
 import { createServer } from 'node:http';
+import { createAdapter } from '@socket.io/redis-adapter';
 import { createApp } from './app.js';
 import { loadConfig } from './config/env.js';
 import { createLogger } from './lib/logger.js';
 import { connectMongo, disconnectMongo, pingMongo } from './lib/mongo.js';
 import { createRedis, pingRedis } from './lib/redis.js';
+import { HoldStore } from './modules/holds/holdStore.js';
+import { HoldsService } from './modules/holds/holds.service.js';
+import { startHoldSweeper } from './modules/holds/sweeper.js';
+import { SocketBroadcaster, attachRealtime } from './realtime/socket.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -22,6 +27,13 @@ async function main(): Promise<void> {
     }),
   ]);
 
+  const store = new HoldStore(redis);
+  const broadcaster = new SocketBroadcaster();
+  const holds = new HoldsService(store, broadcaster, {
+    ttlSeconds: config.HOLD_TTL_SECONDS,
+    logger,
+  });
+
   const app = createApp({
     logger,
     config,
@@ -29,9 +41,25 @@ async function main(): Promise<void> {
       mongo: pingMongo,
       redis: () => pingRedis(redis),
     },
+    holds,
   });
 
   const server = createServer(app);
+
+  // The Redis adapter relays broadcasts between API instances, so a viewer
+  // connected to any instance sees seat changes made through any other.
+  const pub = redis.duplicate();
+  const sub = redis.duplicate();
+  await Promise.all([pub.connect(), sub.connect()]);
+  const io = attachRealtime(server, {
+    holds,
+    corsOrigins: config.CORS_ORIGINS,
+    logger,
+    adapter: createAdapter(pub, sub),
+  });
+  broadcaster.attach(io);
+  const stopSweeper = startHoldSweeper({ store, holds, logger });
+
   server.listen(config.PORT, () => {
     logger.info({ port: config.PORT, env: config.NODE_ENV }, 'GatePass API listening');
   });
@@ -48,8 +76,10 @@ async function main(): Promise<void> {
     }, 10_000);
     forceExit.unref();
 
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await Promise.allSettled([disconnectMongo(), redis.quit()]);
+    stopSweeper();
+    // Closes socket connections and the HTTP server.
+    await new Promise<void>((resolve) => io.close(() => resolve()));
+    await Promise.allSettled([disconnectMongo(), redis.quit(), pub.quit(), sub.quit()]);
     logger.info('Shutdown complete');
     process.exit(0);
   };

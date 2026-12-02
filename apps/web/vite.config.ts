@@ -8,6 +8,8 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:4000',
       '/health': 'http://localhost:4000',
+      // Live seat updates (WebSocket, with HTTP long-polling fallback).
+      '/socket.io': { target: 'http://localhost:4000', ws: true },
     },
   },
   test: {

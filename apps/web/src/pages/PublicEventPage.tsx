@@ -6,6 +6,7 @@ import { PhaseBadge, TierLegend, tierColor } from '../components/events';
 import { formatMoney } from '../lib/money';
 import { formatInZone, formatTimeInZone } from '../lib/time';
 import { SeatMapCanvas } from '../seatmap/SeatMapCanvas';
+import { SeatPicker } from '../seatmap/SeatPicker';
 
 type State =
   | { status: 'loading' }
@@ -104,13 +105,17 @@ export function PublicEventPage() {
         <p className="muted small">Up to {event.maxTicketsPerOrder} tickets per order.</p>
       </section>
 
-      <section className="card">
-        <h2>Seat map</h2>
-        <div className="editor-canvas">
-          <SeatMapCanvas map={event.seatMap} sectionColor={tierColor(event.tiers)} />
-          <TierLegend tiers={event.tiers} currency={event.currency} />
-        </div>
-      </section>
+      {event.phase === 'on_sale' ? (
+        <SeatPicker event={event} />
+      ) : (
+        <section className="card">
+          <h2>Seat map</h2>
+          <div className="editor-canvas">
+            <SeatMapCanvas map={event.seatMap} sectionColor={tierColor(event.tiers)} />
+            <TierLegend tiers={event.tiers} currency={event.currency} />
+          </div>
+        </section>
+      )}
     </>
   );
 }
@@ -134,8 +139,7 @@ function SalesStatus({ event }: { event: PublicEvent }) {
       return (
         <p className="notice">
           Tickets are on sale until{' '}
-          {event.salesEndAt ? formatInZone(event.salesEndAt, tz) : 'the event starts'}. Online seat
-          selection and checkout are not available yet.
+          {event.salesEndAt ? formatInZone(event.salesEndAt, tz) : 'the event starts'}.
         </p>
       );
     case 'sales_closed':
