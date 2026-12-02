@@ -22,6 +22,8 @@ export interface OrderJobs {
   processPayment(event: PaymentEvent): Promise<void>;
   /** Expire the order at `at` if it is still unpaid. */
   scheduleExpiry(orderId: string, at: Date): Promise<void>;
+  /** Issue tickets for a paid order (then email them). Deduplicated per order. */
+  issueTickets(orderId: string): Promise<void>;
 }
 
 type StoredOrder = Order & { _id: Types.ObjectId };
@@ -283,6 +285,12 @@ export class OrdersService {
       );
       if (updated.modifiedCount === 1) {
         this.deps.logger.info({ orderId, reference: order.reference }, 'Order paid');
+        try {
+          await this.deps.jobs.issueTickets(orderId);
+        } catch (err) {
+          // The order stays paid; tickets are issued when the buyer next opens them.
+          this.deps.logger.error({ err, orderId }, 'Could not queue ticket issuing');
+        }
         return;
       }
       // The status changed under us (e.g. expiry ran at the same moment); look again.

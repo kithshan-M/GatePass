@@ -33,7 +33,7 @@ Requires Node.js 20+ and Docker.
 npm install
 cp apps/api/.env.example apps/api/.env
 
-docker compose up -d               # databases only (MongoDB :27017, Redis :6380)
+docker compose up -d               # MongoDB :27017, Redis :6380, Mailpit (email inbox) :8025
 npm run dev:api                    # http://localhost:4000
 npm run dev:web                    # http://localhost:5173 (proxies /api to the API)
 ```
@@ -185,13 +185,31 @@ Card numbers such as `4242 4242 4242 4242` (success) and `4000 0000 0000 0002` (
 
 BullMQ queues in Redis (`gp:bull:*`):
 
-| Queue         | Job           | What it does                                         |
-| ------------- | ------------- | ---------------------------------------------------- |
-| `orders`      | `payment`     | Process a verified payment webhook (once per event)  |
-| `orders`      | `expire`      | Expire an order still unpaid when its window ends    |
-| `maintenance` | `sweep-holds` | Job scheduler, every 2 s: release expired seat holds |
+| Queue           | Job             | What it does                                         |
+| --------------- | --------------- | ---------------------------------------------------- |
+| `orders`        | `payment`       | Process a verified payment webhook (once per event)  |
+| `orders`        | `expire`        | Expire an order still unpaid when its window ends    |
+| `orders`        | `issue-tickets` | Issue a paid order's tickets, then queue the email   |
+| `notifications` | `email-tickets` | Email an order's tickets (once; resends on request)  |
+| `maintenance`   | `sweep-holds`   | Job scheduler, every 2 s: release expired seat holds |
 
 By default the API process runs the workers (`RUN_WORKERS=true`). To scale them separately, run `npm run start:worker -w @gatepass/api` (or `dev:worker`) and set `RUN_WORKERS=false` on the API. The full Docker stack does exactly this, with a `worker` container.
+
+### Tickets
+
+When an order is paid, a job issues its **tickets**: one per seat, and one per standing place. Then a second job emails them.
+
+- **Issuing is idempotent.** A unique index on (order, line) means retries and concurrent runs never duplicate a ticket. If the job hasn't run when the buyer opens their tickets, the API issues them (and queues the email) on the spot.
+- **QR codes are signed.** Each holds `GP1.<ticketId>.<signature>`: an HMAC-SHA256 over the version and id with `TICKET_SIGNING_SECRET`, truncated to 128 bits. Forgeries and garbage are rejected without a database lookup, and knowing a ticket id isn't enough to make a valid code. Keep the secret stable: changing it invalidates every issued ticket. Each ticket also has a short code (e.g. `T-7KQ2M9XD3P`) that staff can type in.
+- **Email** (`SMTP_URL`, `MAIL_FROM`) sends one message per order, with each QR as an inline PNG (mail clients block `data:` URLs and SVG). Event details come from users, so they are HTML-escaped. Times are in the venue's time zone. The first email is sent at most once; buyers can ask for it again, at most once a minute per order. Links point at `APP_URL`.
+- **Locally, [Mailpit](https://mailpit.axllent.org/) catches all email** (it starts with `docker compose up -d`): read it at http://localhost:8025. Without `SMTP_URL`, emails are only logged, which isn't allowed in production.
+
+| Method | Path                              | Who       | What                                                       |
+| ------ | --------------------------------- | --------- | ---------------------------------------------------------- |
+| GET    | `/tickets?orderId=`               | signed in | Your tickets (optionally one order's), soonest event first |
+| GET    | `/tickets/:ticketId`              | signed in | One ticket with its QR payload                             |
+| GET    | `/tickets/:ticketId/qr.svg`       | signed in | The QR code image                                          |
+| POST   | `/orders/:orderId/resend-tickets` | signed in | Email the tickets again (once a minute)                    |
 
 ### Tests
 

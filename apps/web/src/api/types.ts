@@ -174,10 +174,31 @@ export interface Order {
   paidAt: string | null;
   failureReason: string | null;
   refundedAt: string | null;
+  ticketsIssuedAt: string | null;
+  ticketsEmailedAt: string | null;
   createdAt: string;
 }
 
 export interface PaymentConfig {
   provider: 'stripe' | 'simulated';
   publishableKey: string | null;
+}
+
+export interface Ticket {
+  id: string;
+  code: string;
+  /** Signed payload encoded in the QR code. */
+  qr: string;
+  status: 'valid' | 'void';
+  checkedInAt: string | null;
+  kind: 'seat' | 'standing';
+  label: string;
+  tierName: string | null;
+  price: number;
+  currency: string;
+  holderName: string;
+  orderId: string;
+  orderReference: string;
+  eventId: string;
+  event: { title: string; startsAt: string; endsAt: string; venue: string; timezone: string };
 }

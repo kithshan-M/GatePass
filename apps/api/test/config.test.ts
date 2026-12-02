@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/env.js';
 
-const required = { JWT_ACCESS_SECRET: 'x'.repeat(32) };
+const required = { JWT_ACCESS_SECRET: 'x'.repeat(32), TICKET_SIGNING_SECRET: 't'.repeat(32) };
 const stripeKeys = {
   STRIPE_SECRET_KEY: 'sk_test_123',
   STRIPE_PUBLISHABLE_KEY: 'pk_test_123',
   STRIPE_WEBHOOK_SECRET: 'whsec_123',
 };
-/** Production needs real payments configured. */
-const production = { ...required, ...stripeKeys, NODE_ENV: 'production' };
+/** Production needs real payments and email configured. */
+const production = {
+  ...required,
+  ...stripeKeys,
+  SMTP_URL: 'smtp://mail.example.com:587',
+  NODE_ENV: 'production',
+};
 
 describe('loadConfig', () => {
   it('applies defaults', () => {
@@ -73,11 +78,35 @@ describe('loadConfig', () => {
   });
 
   it('refuses simulated payments in production unless explicitly allowed', () => {
-    expect(() => loadConfig({ ...required, NODE_ENV: 'production' })).toThrowError(
+    const {
+      STRIPE_SECRET_KEY: _s,
+      STRIPE_PUBLISHABLE_KEY: _p,
+      STRIPE_WEBHOOK_SECRET: _w,
+      ...noStripe
+    } = production;
+    expect(() => loadConfig(noStripe)).toThrowError(
       /simulated payments are not allowed in production/,
     );
-    const allowed = { ...required, NODE_ENV: 'production', ALLOW_SIMULATED_PAYMENTS: 'true' };
-    expect(loadConfig(allowed).PAYMENT_PROVIDER).toBe('simulated');
+    expect(loadConfig({ ...noStripe, ALLOW_SIMULATED_PAYMENTS: 'true' }).PAYMENT_PROVIDER).toBe(
+      'simulated',
+    );
+  });
+
+  it('requires a long enough ticket signing secret', () => {
+    expect(() => loadConfig({ JWT_ACCESS_SECRET: 'x'.repeat(32) })).toThrowError(
+      /TICKET_SIGNING_SECRET/,
+    );
+    expect(() => loadConfig({ ...required, TICKET_SIGNING_SECRET: 'short' })).toThrowError(
+      /TICKET_SIGNING_SECRET: must be at least 32/,
+    );
+  });
+
+  it('needs an SMTP server in production but not in development', () => {
+    const { SMTP_URL: _smtp, ...noSmtp } = production;
+    expect(() => loadConfig(noSmtp)).toThrowError(/SMTP_URL: required in production/);
+    expect(loadConfig(required).SMTP_URL).toBeUndefined();
+    expect(loadConfig(required).APP_URL).toBe('http://localhost:5173');
+    expect(() => loadConfig({ ...required, SMTP_URL: 'http://mail' })).toThrowError(/SMTP_URL/);
   });
 
   it('reports every invalid variable', () => {

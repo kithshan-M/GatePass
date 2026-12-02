@@ -25,6 +25,7 @@ export function buildTestApp(
     holds: services.holds,
     orders: services.orders,
     payments: { provider: services.provider, jobs: services.jobs },
+    tickets: services.tickets,
     ...rest,
   });
 }

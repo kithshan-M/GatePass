@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError, api } from '../api/client';
-import type { Order, OrderStatus, PaymentConfig } from '../api/types';
+import type { Order, OrderStatus, PaymentConfig, Ticket } from '../api/types';
 import { SimulatedPayment, StripePayment } from '../checkout/payment';
 import { formatMoney } from '../lib/money';
 import { formatInZone } from '../lib/time';
@@ -158,8 +158,84 @@ export function OrderPage() {
             </button>
           </section>
         )}
+
+        {order.status === 'paid' && order.ticketCount > 0 && <OrderTickets orderId={order.id} />}
       </div>
     </div>
+  );
+}
+
+/** A paid order's tickets, with a way to get the email again. */
+function OrderTickets({ orderId }: { orderId: string }) {
+  const [tickets, setTickets] = useState<Ticket[] | null>(null);
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ tickets: Ticket[] }>(`/tickets?orderId=${orderId}`).then(
+      (res) => !cancelled && setTickets(res.tickets),
+      () => !cancelled && setTickets([]),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId]);
+
+  async function resend() {
+    setSending(true);
+    setMessage(null);
+    try {
+      await api(`/orders/${orderId}/resend-tickets`, { method: 'POST' });
+      setMessage({ text: 'Sent. Check your inbox in a minute.', error: false });
+    } catch (err) {
+      setMessage({
+        text: err instanceof ApiError ? err.message : 'Could not send the email.',
+        error: true,
+      });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="tickets-heading">
+      <h2 id="tickets-heading">Your tickets</h2>
+      {tickets === null ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <ul className="list compact">
+          {tickets.map((t) => (
+            <li key={t.id}>
+              <Link to={`/tickets/${t.id}`}>{t.label}</Link>
+              <span className="muted small ticket-code">{t.code}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">We also emailed them to you.</p>
+      <div className="form-actions">
+        <Link to="/tickets" className="button">
+          Open my tickets
+        </Link>
+        <button
+          type="button"
+          className="link-button"
+          disabled={sending}
+          onClick={() => void resend()}
+        >
+          {sending ? 'Sending…' : 'Email my tickets again'}
+        </button>
+      </div>
+      {message && (
+        <p
+          className={message.error ? 'alert' : 'success'}
+          role={message.error ? 'alert' : 'status'}
+        >
+          {message.text}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -189,8 +265,8 @@ function Outcome({ order, confirming }: { order: Order; confirming: boolean }) {
       <p className={order.status === 'paid' ? 'success-panel' : 'notice'} role="status">
         {order.status === 'paid' && (
           <>
-            Payment received. Your order reference is <strong>{order.reference}</strong>.{' '}
-            <Link to="/orders">See all your orders</Link>.
+            Payment received. Your order reference is <strong>{order.reference}</strong>. Your
+            tickets are below, and on their way to your inbox.
           </>
         )}
         {order.status === 'failed' && (

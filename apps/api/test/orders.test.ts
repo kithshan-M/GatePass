@@ -3,7 +3,7 @@ import { Redis } from 'ioredis';
 import Stripe from 'stripe';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { BullOrderJobs, createQueues, startWorkers } from '../src/jobs/queues.js';
+import { BullJobs, createQueues, startWorkers } from '../src/jobs/queues.js';
 import { createLogger } from '../src/lib/logger.js';
 import { OrderModel } from '../src/modules/orders/order.model.js';
 import { OrdersService } from '../src/modules/orders/orders.service.js';
@@ -378,7 +378,11 @@ describe('Stripe webhooks', () => {
     const forged = await request(stripeApp)
       .post('/api/v1/payments/webhook')
       .set('Content-Type', 'application/json')
-      .set('Stripe-Signature', signed(payload).replace(/v1=\w/, 'v1=0'))
+      // Always change the first signature character (to '0', or '1' if it already was '0').
+      .set(
+        'Stripe-Signature',
+        signed(payload).replace(/v1=(\w)/, (_m, c: string) => `v1=${c === '0' ? '1' : '0'}`),
+      )
       .send(payload);
     expect(forged.status).toBe(400);
 
@@ -414,7 +418,7 @@ describe('BullMQ jobs', () => {
     connection = new Redis(TEST_REDIS_URL, { maxRetriesPerRequest: null });
     const prefix = `${TEST_PREFIX}bull`;
     const queues = createQueues(connection, prefix);
-    const jobs = new BullOrderJobs(queues.orders);
+    const jobs = new BullJobs(queues);
     const orders = new OrdersService({
       holds: services.holds,
       store: services.store,
@@ -427,13 +431,28 @@ describe('BullMQ jobs', () => {
       connection,
       prefix,
       queues,
+      jobs,
       orders,
+      tickets: services.tickets,
       store: services.store,
       holds: services.holds,
       logger: createLogger({ level: 'silent' }),
       sweepEveryMs: 60_000,
     });
     const events = new QueueEvents('orders', { connection: connection.duplicate(), prefix });
+    const notificationEvents = new QueueEvents('notifications', {
+      connection: connection.duplicate(),
+      prefix,
+    });
+    /** Jobs are added asynchronously by other jobs; wait for one to appear, then finish. */
+    async function finished(queue: typeof queues.orders, id: string, on: QueueEvents) {
+      for (let i = 0; i < 50; i++) {
+        const job = await queue.getJob(id);
+        if (job) return job.waitUntilFinished(on, 10_000);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error(`Job ${id} never appeared`);
+    }
 
     try {
       const order = await holdAndCheckout(alice, ['front/A-1']);
@@ -444,17 +463,23 @@ describe('BullMQ jobs', () => {
       const event = { id: 'evt_bull_1', type: 'succeeded' as const, intentId };
       await jobs.processPayment(event);
       await jobs.processPayment(event); // a duplicate delivery is deduplicated by job id
-      const job = await queues.orders.getJob('payment-evt_bull_1');
-      await job!.waitUntilFinished(events, 10_000);
-
+      await finished(queues.orders, 'payment-evt_bull_1', events);
       expect((await OrderModel.findOne({ orgId, _id: order.id }).lean())!.status).toBe('paid');
-      expect(await queues.orders.getJobCounts('completed', 'waiting', 'active')).toMatchObject({
+
+      // Paying queues ticket issuing, which queues the email: the whole chain runs.
+      await finished(queues.orders, `tickets-${order.id}`, events);
+      await finished(queues.notifications, `email-${order.id}`, notificationEvents);
+      const paid = await OrderModel.findOne({ orgId, _id: order.id }).lean();
+      expect(paid!.ticketsIssuedAt).toBeTruthy();
+      expect(paid!.ticketsEmailedAt).toBeTruthy();
+      expect(services.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
+      expect(await queues.orders.getJobCounts('waiting', 'active')).toEqual({
         waiting: 0,
         active: 0,
       });
     } finally {
       await stop();
-      await events.close();
+      await Promise.all([events.close(), notificationEvents.close()]);
       await queues.close();
     }
   });

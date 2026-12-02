@@ -25,6 +25,20 @@ const envSchema = z
 
     /** HMAC secret for signing access tokens. Generate with `openssl rand -base64 48`. */
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    /**
+     * HMAC secret for signing ticket QR codes. Changing it invalidates every
+     * issued ticket, so keep it stable. Generate with `openssl rand -base64 48`.
+     */
+    TICKET_SIGNING_SECRET: z.string().min(32, 'must be at least 32 characters'),
+
+    /** Public address of the web app, for links in emails. */
+    APP_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+    /**
+     * Where to send email, e.g. smtp://user:pass@smtp.example.com:587. When
+     * unset outside production, emails are only logged.
+     */
+    SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
+    MAIL_FROM: z.string().min(3).default('GatePass <tickets@gatepass.local>'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
     /** How long seats stay reserved for a shopper, from their first pick. */
@@ -82,6 +96,13 @@ const envSchema = z
         if (!env[key])
           ctx.addIssue({ code: 'custom', path: [key], message: 'required for Stripe payments' });
       }
+    }
+    if (env.NODE_ENV === 'production' && !env.SMTP_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMTP_URL'],
+        message: 'required in production, so tickets can be emailed',
+      });
     }
     if (
       env.PAYMENT_PROVIDER === 'simulated' &&

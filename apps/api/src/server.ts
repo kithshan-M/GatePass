@@ -29,6 +29,7 @@ async function main(): Promise<void> {
     holds,
     orders,
     payments: { provider, jobs },
+    tickets: services.tickets,
   });
 
   const server = createServer(app);

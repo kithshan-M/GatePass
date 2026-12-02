@@ -6,55 +6,89 @@ import type { HoldsService } from '../modules/holds/holds.service.js';
 import { sweepDueHolds } from '../modules/holds/sweeper.js';
 import type { OrderJobs, OrdersService } from '../modules/orders/orders.service.js';
 import type { PaymentEvent } from '../modules/payments/provider.js';
+import type { TicketJobs, TicketsService } from '../modules/tickets/tickets.service.js';
 
 /**
- * Two queues:
- *   orders       payment webhooks ("payment") and unpaid-order expiry ("expire")
- *   maintenance  the hold sweeper, a job scheduler that runs every 2 seconds
- *                once across all workers
+ * Three queues:
+ *   orders         payment webhooks ("payment"), unpaid-order expiry ("expire")
+ *                  and ticket issuing for paid orders ("issue-tickets")
+ *   notifications  emails ("email-tickets"), kept apart so a slow mail server
+ *                  never delays payments
+ *   maintenance    the hold sweeper, a job scheduler that runs every 2 seconds
+ *                  once across all workers
  */
-export const QUEUES = { orders: 'orders', maintenance: 'maintenance' } as const;
+export const QUEUES = {
+  orders: 'orders',
+  notifications: 'notifications',
+  maintenance: 'maintenance',
+} as const;
 
 const DAY = 24 * 3600;
+const retry = (attempts: number, delay: number) => ({
+  attempts,
+  backoff: { type: 'exponential', delay },
+  removeOnComplete: { age: 7 * DAY },
+  removeOnFail: { age: 30 * DAY },
+});
 
-export class BullOrderJobs implements OrderJobs {
-  constructor(private readonly queue: Queue) {}
+export class BullJobs implements OrderJobs, TicketJobs {
+  constructor(private readonly queues: { orders: Queue; notifications: Queue }) {}
 
   async processPayment(event: PaymentEvent) {
-    await this.queue.add('payment', event, {
-      // One job per provider event: Stripe retries deliveries, we process once.
+    // One job per provider event: Stripe retries deliveries, we process once.
+    await this.queues.orders.add('payment', event, {
       jobId: `payment-${event.id}`,
-      attempts: 8,
-      backoff: { type: 'exponential', delay: 2000 },
-      removeOnComplete: { age: 7 * DAY },
-      removeOnFail: { age: 30 * DAY },
+      ...retry(8, 2000),
     });
   }
 
   async scheduleExpiry(orderId: string, at: Date) {
-    await this.queue.add(
+    await this.queues.orders.add(
       'expire',
       { orderId },
       {
         jobId: `expire-${orderId}-${at.getTime()}`,
         // A second late, so the hold has certainly expired too.
         delay: Math.max(at.getTime() - Date.now(), 0) + 1000,
-        attempts: 5,
-        backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: { age: DAY },
-        removeOnFail: { age: 30 * DAY },
+        ...retry(5, 5000),
+      },
+    );
+  }
+
+  async issueTickets(orderId: string) {
+    await this.queues.orders.add(
+      'issue-tickets',
+      { orderId },
+      { jobId: `tickets-${orderId}`, ...retry(8, 2000) },
+    );
+  }
+
+  async emailTickets(orderId: string, reason: 'issued' | 'resend') {
+    await this.queues.notifications.add(
+      'email-tickets',
+      { orderId, reason },
+      {
+        // The first email is queued once per order; each resend is its own job.
+        jobId: reason === 'issued' ? `email-${orderId}` : `email-${orderId}-resend-${Date.now()}`,
+        ...retry(6, 10_000),
       },
     );
   }
 }
 
 export function createQueues(connection: Redis, prefix: string) {
-  const orders = new Queue(QUEUES.orders, { connection: connection.duplicate(), prefix });
-  const maintenance = new Queue(QUEUES.maintenance, { connection: connection.duplicate(), prefix });
+  const make = (name: string) => new Queue(name, { connection: connection.duplicate(), prefix });
+  const orders = make(QUEUES.orders);
+  const notifications = make(QUEUES.notifications);
+  const maintenance = make(QUEUES.maintenance);
   return {
     orders,
+    notifications,
     maintenance,
-    close: () => Promise.all([orders.close(), maintenance.close()]).then(() => undefined),
+    close: () =>
+      Promise.all([orders.close(), notifications.close(), maintenance.close()]).then(
+        () => undefined,
+      ),
   };
 }
 
@@ -62,22 +96,43 @@ export async function startWorkers(opts: {
   connection: Redis;
   prefix: string;
   queues: ReturnType<typeof createQueues>;
+  jobs: BullJobs;
   orders: OrdersService;
+  tickets: TicketsService;
   store: HoldStore;
   holds: HoldsService;
   logger: Logger;
   sweepEveryMs?: number;
 }): Promise<() => Promise<void>> {
   const { logger } = opts;
+  const worker = (name: string, process: (job: Job) => Promise<void>, concurrency = 1) =>
+    new Worker(name, process, {
+      connection: opts.connection.duplicate(),
+      prefix: opts.prefix,
+      concurrency,
+    });
 
-  const ordersWorker = new Worker(
+  const ordersWorker = worker(
     QUEUES.orders,
-    async (job: Job) => {
+    async (job) => {
+      const data = job.data as { orderId: string };
       if (job.name === 'payment') await opts.orders.handlePaymentEvent(job.data as PaymentEvent);
-      else if (job.name === 'expire')
-        await opts.orders.expire((job.data as { orderId: string }).orderId);
+      else if (job.name === 'expire') await opts.orders.expire(data.orderId);
+      else if (job.name === 'issue-tickets') {
+        await opts.tickets.issueForOrder(data.orderId);
+        await opts.jobs.emailTickets(data.orderId, 'issued');
+      }
     },
-    { connection: opts.connection.duplicate(), prefix: opts.prefix, concurrency: 10 },
+    10,
+  );
+
+  const notificationsWorker = worker(
+    QUEUES.notifications,
+    async (job) => {
+      const data = job.data as { orderId: string; reason: 'issued' | 'resend' };
+      if (job.name === 'email-tickets') await opts.tickets.emailOrder(data.orderId, data.reason);
+    },
+    5,
   );
 
   await opts.queues.maintenance.upsertJobScheduler(
@@ -85,23 +140,20 @@ export async function startWorkers(opts: {
     { every: opts.sweepEveryMs ?? 2000 },
     { name: 'sweep-holds', opts: { removeOnComplete: true, removeOnFail: { age: DAY } } },
   );
-  const maintenanceWorker = new Worker(
-    QUEUES.maintenance,
-    async (job: Job) => {
-      if (job.name === 'sweep-holds') await sweepDueHolds(opts.store, opts.holds);
-    },
-    { connection: opts.connection.duplicate(), prefix: opts.prefix },
-  );
+  const maintenanceWorker = worker(QUEUES.maintenance, async (job) => {
+    if (job.name === 'sweep-holds') await sweepDueHolds(opts.store, opts.holds);
+  });
 
-  for (const worker of [ordersWorker, maintenanceWorker]) {
-    worker.on('failed', (job, err) =>
-      logger.error({ err, queue: worker.name, job: job?.name, jobId: job?.id }, 'Job failed'),
+  const workers = [ordersWorker, notificationsWorker, maintenanceWorker];
+  for (const w of workers) {
+    w.on('failed', (job, err) =>
+      logger.error({ err, queue: w.name, job: job?.name, jobId: job?.id }, 'Job failed'),
     );
-    worker.on('error', (err) => logger.error({ err, queue: worker.name }, 'Worker error'));
+    w.on('error', (err) => logger.error({ err, queue: w.name }, 'Worker error'));
   }
   logger.info('Background workers started');
 
   return async () => {
-    await Promise.all([ordersWorker.close(), maintenanceWorker.close()]);
+    await Promise.all(workers.map((w) => w.close()));
   };
 }

@@ -20,6 +20,8 @@ import { orgsRouter } from './modules/orgs/orgs.routes.js';
 import { ordersRouter, paymentWebhook } from './modules/orders/orders.routes.js';
 import type { OrderJobs, OrdersService } from './modules/orders/orders.service.js';
 import type { PaymentProvider } from './modules/payments/provider.js';
+import { ticketsRouter } from './modules/tickets/tickets.routes.js';
+import type { TicketsService } from './modules/tickets/tickets.service.js';
 import { OrgsService } from './modules/orgs/orgs.service.js';
 import { healthRouter, type HealthCheck } from './routes/health.js';
 
@@ -40,6 +42,7 @@ export interface AppDependencies {
   holds: HoldsService;
   orders: OrdersService;
   payments: { provider: PaymentProvider; jobs: OrderJobs };
+  tickets: TicketsService;
 }
 
 /**
@@ -53,6 +56,7 @@ export function createApp({
   holds,
   orders,
   payments,
+  tickets,
 }: AppDependencies): Express {
   const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
   const authenticate = createAuthenticate(signer);
@@ -87,6 +91,7 @@ export function createApp({
   api.use('/events', catalogRouter(new CatalogService()));
   api.use('/events/:eventId', holdsRouter(holds, authenticate));
   api.use(ordersRouter(orders, payments.provider, authenticate));
+  api.use(ticketsRouter(tickets, authenticate));
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);
