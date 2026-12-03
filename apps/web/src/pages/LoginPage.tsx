@@ -60,6 +60,9 @@ export function LoginPage() {
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+      <p>
+        <Link to="/forgot-password">Forgot your password?</Link>
+      </p>
       <p className="muted">
         New to GatePass?{' '}
         <Link to="/register" state={{ from }}>

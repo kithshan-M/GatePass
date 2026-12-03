@@ -1,6 +1,8 @@
 import { Queue, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../lib/logger.js';
+import type { Mail, Mailer } from '../lib/mailer.js';
+import type { AccountJobs } from '../modules/account/account.service.js';
 import type { HoldStore } from '../modules/holds/holdStore.js';
 import type { HoldsService } from '../modules/holds/holds.service.js';
 import { sweepDueHolds } from '../modules/holds/sweeper.js';
@@ -12,8 +14,8 @@ import type { TicketJobs, TicketsService } from '../modules/tickets/tickets.serv
  * Three queues:
  *   orders         payment webhooks ("payment"), unpaid-order expiry ("expire")
  *                  and ticket issuing for paid orders ("issue-tickets")
- *   notifications  emails ("email-tickets"), kept apart so a slow mail server
- *                  never delays payments
+ *   notifications  emails ("email-tickets", "email-refund", "email-account"), kept
+ *                  apart so a slow mail server never delays payments
  *   maintenance    the hold sweeper, a job scheduler that runs every 2 seconds
  *                  once across all workers
  */
@@ -31,7 +33,7 @@ const retry = (attempts: number, delay: number) => ({
   removeOnFail: { age: 30 * DAY },
 });
 
-export class BullJobs implements OrderJobs, TicketJobs {
+export class BullJobs implements OrderJobs, TicketJobs, AccountJobs {
   constructor(private readonly queues: { orders: Queue; notifications: Queue }) {}
 
   async processPayment(event: PaymentEvent) {
@@ -85,6 +87,15 @@ export class BullJobs implements OrderJobs, TicketJobs {
     );
   }
 
+  async sendAccountEmail(mail: Mail) {
+    await this.queues.notifications.add('email-account', mail, {
+      ...retry(6, 10_000),
+      // These carry one-time links: don't keep them around once handled.
+      removeOnComplete: true,
+      removeOnFail: { age: DAY },
+    });
+  }
+
   async emailRefund(orderId: string) {
     await this.queues.notifications.add(
       'email-refund',
@@ -119,6 +130,7 @@ export async function startWorkers(opts: {
   tickets: TicketsService;
   store: HoldStore;
   holds: HoldsService;
+  mailer: Mailer;
   logger: Logger;
   sweepEveryMs?: number;
 }): Promise<() => Promise<void>> {
@@ -153,6 +165,7 @@ export async function startWorkers(opts: {
       const data = job.data as { orderId: string; reason: 'issued' | 'resend' };
       if (job.name === 'email-tickets') await opts.tickets.emailOrder(data.orderId, data.reason);
       else if (job.name === 'email-refund') await opts.tickets.emailRefund(data.orderId);
+      else if (job.name === 'email-account') await opts.mailer.send(job.data as Mail);
     },
     5,
   );

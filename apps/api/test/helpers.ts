@@ -1,5 +1,6 @@
 import { createApp, type AppConfig, type AppDependencies } from '../src/app.js';
 import { createLogger } from '../src/lib/logger.js';
+import { UserModel } from '../src/modules/users/user.model.js';
 import { buildServices } from './redis.js';
 
 export const testConfig: AppConfig = {
@@ -9,6 +10,8 @@ export const testConfig: AppConfig = {
   REFRESH_TOKEN_TTL_DAYS: 7,
   COOKIE_SECURE: false,
   TRUST_PROXY: 1,
+  APP_URL: 'http://localhost:5173',
+  EMAIL_VERIFICATION_REQUIRED: true,
 };
 
 /**
@@ -28,6 +31,7 @@ export function buildTestApp(
     payments: { provider: services.provider, jobs: services.jobs },
     tickets: services.tickets,
     checkIn: services.checkIn,
+    accountJobs: services.jobs,
     ...rest,
   });
 }
@@ -37,12 +41,24 @@ import type { Express } from 'express';
 
 export const PASSWORD = 'correct-horse-battery';
 
-/** Registers a user and returns a cookie-carrying agent signed in as them. */
-export async function signUp(app: Express, email: string, name = email.split('@')[0]!) {
+/**
+ * Registers a user and returns a cookie-carrying agent signed in as them.
+ * The email counts as verified (as if they clicked the link) unless
+ * `verified: false`, so tests about other features can buy and create orgs.
+ */
+export async function signUp(
+  app: Express,
+  email: string,
+  name = email.split('@')[0]!,
+  { verified = true }: { verified?: boolean } = {},
+) {
   const agent = request.agent(app);
   const res = await agent.post('/api/v1/auth/register').send({ email, name, password: PASSWORD });
   if (res.status !== 201)
     throw new Error(`signUp failed: ${res.status} ${JSON.stringify(res.body)}`);
+  if (verified) {
+    await UserModel.updateOne({ email }, { $set: { emailVerifiedAt: new Date() } });
+  }
   return { agent, user: res.body.user as { id: string; email: string; name: string } };
 }
 

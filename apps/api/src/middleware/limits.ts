@@ -9,6 +9,9 @@ const MINUTE = 60_000;
  *   - sign-in: per address and per targeted account (password guessing)
  *   - registration: per address (account spam)
  *   - holds and checkout: per user (seat squatting, payment-intent spam)
+ *   - account emails: per address and per account (inbox flooding)
+ *   - password and email changes: per user (they check the password, so a
+ *     stolen session must not become a way to guess it)
  */
 export const RULES = {
   global: { name: 'global-ip', limit: 1200, windowMs: MINUTE, key: byIp },
@@ -21,6 +24,11 @@ export const RULES = {
   checkout: { name: 'checkout-user', limit: 20, windowMs: MINUTE, key: byUser },
   payments: { name: 'payments-user', limit: 30, windowMs: MINUTE, key: byUser },
   scan: { name: 'scan-user', limit: 600, windowMs: MINUTE, key: byUser },
+  forgotIp: { name: 'forgot-ip', limit: 10, windowMs: 60 * MINUTE, key: byIp },
+  forgotAccount: { name: 'forgot-account', limit: 3, windowMs: 60 * MINUTE, key: byEmail },
+  accountLinks: { name: 'account-link-ip', limit: 30, windowMs: 15 * MINUTE, key: byIp },
+  verifyResend: { name: 'verify-resend-user', limit: 5, windowMs: 60 * MINUTE, key: byUser },
+  accountChange: { name: 'account-change-user', limit: 10, windowMs: 15 * MINUTE, key: byUser },
 } satisfies Record<string, RateLimitRule>;
 
 /**
@@ -39,6 +47,13 @@ export function applyRateLimits(
   api.post('/auth/login', limit(RULES.loginIp, RULES.loginAccount));
   api.post('/auth/register', limit(RULES.register));
   api.post('/auth/refresh', limit(RULES.refresh));
+  api.post('/auth/password/forgot', limit(RULES.forgotIp, RULES.forgotAccount));
+  api.post(
+    ['/auth/password/reset', '/auth/email/verify', '/auth/email/change/confirm'],
+    limit(RULES.accountLinks),
+  );
+  api.post('/auth/email/verify/resend', limit(RULES.verifyResend));
+  api.post(['/auth/password/change', '/auth/email/change'], limit(RULES.accountChange));
   api.get(['/events', '/events/:eventId/seats'], limit(RULES.catalog));
   api.use('/events/:eventId/hold', limit(RULES.holds));
   api.post('/events/:eventId/checkout', limit(RULES.checkout));

@@ -24,8 +24,14 @@ export interface Member {
   joinedAt: string;
 }
 
+/** The signed-in user, as /auth/me and the account endpoints return them. */
+export interface CurrentUser extends User {
+  /** False until they open the link we email on sign-up; required to buy or create an org. */
+  emailVerified: boolean;
+}
+
 export interface Me {
-  user: User;
+  user: CurrentUser;
   memberships: Membership[];
 }
 

@@ -192,6 +192,7 @@ describe('issuing', () => {
 
 describe('email', () => {
   it('emails the tickets once, with a QR image each and escaped content', async () => {
+    services.mailer.sent.length = 0; // forget the sign-up verification emails
     const order = await buy(alice, ['front/A-1'], 1);
     expect(services.mailer.sent).toHaveLength(1);
     const [mail] = services.mailer.sent;
@@ -222,6 +223,7 @@ describe('email', () => {
   });
 
   it('resends on request, at most once a minute', async () => {
+    services.mailer.sent.length = 0; // forget the sign-up verification emails
     const order = await buy(alice, ['front/A-1']);
     const res = await alice.post(`/api/v1/orders/${order.id}/resend-tickets`);
     expect(res.status).toBe(202);

@@ -64,12 +64,20 @@ All routes are under `/api/v1`. Authentication uses httpOnly cookies: a short-li
 
 | Method | Path                                                | Who                    | What                                                                              |
 | ------ | --------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| POST   | `/auth/register`                                    | anyone                 | Create an account and sign in                                                     |
+| POST   | `/auth/register`                                    | anyone                 | Create an account, sign in, and email a verification link                         |
 | POST   | `/auth/login`                                       | anyone                 | Sign in                                                                           |
 | POST   | `/auth/refresh`                                     | signed in              | Rotate the refresh token, issue a new access token                                |
 | POST   | `/auth/logout`                                      | anyone                 | End this session                                                                  |
 | GET    | `/auth/me`                                          | signed in              | Current user and their org memberships                                            |
-| POST   | `/orgs`                                             | signed in              | Create an org (you become its owner)                                              |
+| POST   | `/auth/password/forgot`                             | anyone                 | Email a reset link (same answer whether or not the account exists)                |
+| POST   | `/auth/password/reset`                              | anyone                 | New password from a reset link; signs out every device, signs this one in         |
+| POST   | `/auth/password/change`                             | signed in              | Needs the current password; signs out other devices                               |
+| POST   | `/auth/email/verify`                                | anyone                 | Confirm the email from a verification link                                        |
+| POST   | `/auth/email/verify/resend`                         | signed in              | Send the verification link again                                                  |
+| POST   | `/auth/email/change`                                | signed in              | Needs the password; emails a confirmation link to the new address                 |
+| POST   | `/auth/email/change/confirm`                        | anyone                 | Switch to the new address from that link                                          |
+| POST   | `/auth/logout-everywhere`                           | signed in              | End every session on every device                                                 |
+| POST   | `/orgs`                                             | verified               | Create an org (you become its owner)                                              |
 | GET    | `/orgs/:orgId`                                      | staff+                 | Org details and your role                                                         |
 | PATCH  | `/orgs/:orgId`                                      | admin+                 | Rename the org                                                                    |
 | GET    | `/orgs/:orgId/members`                              | admin+                 | List members                                                                      |
@@ -98,7 +106,7 @@ All routes are under `/api/v1`. Authentication uses httpOnly cookies: a short-li
 | POST   | `/events/:eventId/hold/seats/release`               | signed in              | Release some of your seats                                                        |
 | PUT    | `/events/:eventId/hold/standing/:sectionId`         | signed in              | Set how many standing tickets you hold                                            |
 | DELETE | `/events/:eventId/hold`                             | signed in              | Release everything you hold                                                       |
-| POST   | `/events/:eventId/checkout`                         | signed in              | Turn your hold into an order awaiting payment (`Idempotency-Key` header required) |
+| POST   | `/events/:eventId/checkout`                         | verified               | Turn your hold into an order awaiting payment (`Idempotency-Key` header required) |
 | GET    | `/orders`                                           | signed in              | Your orders                                                                       |
 | GET    | `/orders/:orderId`                                  | signed in              | One order; while pending, also checks the payment with the provider               |
 | POST   | `/orders/:orderId/cancel`                           | signed in              | Abandon an unpaid order                                                           |
@@ -110,6 +118,18 @@ Health checks (outside `/api/v1`):
 
 - `GET /health/live` — process is running
 - `GET /health/ready` — MongoDB and Redis are reachable (503 otherwise)
+
+### Accounts
+
+- **Email verification.** Signing up emails a confirmation link. Until it's opened, the user can browse and pick seats but not check out or create an organization: those answer `403 EMAIL_NOT_VERIFIED` ("verified" above), and the web app shows a banner with a resend button. Accounts created before verification existed count as verified (a one-time migration at startup). `EMAIL_VERIFICATION_REQUIRED=false` turns the requirement off, for isolated load tests only.
+- **Forgotten password.** "Forgot your password?" emails a link that works once, for 1 hour. The request always gets the same answer, so it can't be used to discover who has an account. Resetting signs out every device and confirms the email (the link proved access to the inbox).
+- **Account page** (`/account`): change the password (needs the current one; other devices are signed out), change the email (needs the password; the new address must confirm from its inbox, and the old address is told), and sign out everywhere.
+- **Links** carry a 256-bit random token after `#`, so it never reaches server logs or `Referer` headers, and the web app removes it from the address bar on arrival. Only a SHA-256 hash is stored. Each link works once, and asking for a new one cancels the previous. Verification links last 48 hours, email-change links 24 hours.
+- **Security notices** go to the account's address whenever its password or email changes.
+- **Rate limits:** reset requests are capped per address and per targeted account (3 an hour), so nobody can flood an inbox; password and email changes are capped per user, so a stolen session can't be used to guess the password.
+- Signing out (anywhere) revokes refresh tokens at once. An access token already issued keeps working until it expires, at most 15 minutes.
+
+Locally every email lands in Mailpit: http://localhost:8025.
 
 ### Roles and tenancy
 
@@ -254,18 +274,22 @@ Admins and owners get a **Reports** tab: every event's sales, revenue and check-
 
 Limits are counted in Redis (a sliding window per key), so they hold across every API instance. A refused request gets `429` with a `Retry-After` header and a message saying how long to wait. If Redis is unreachable the limiter lets requests through rather than taking the API down with it.
 
-| Rule            | Limit         | Counted per                                                             |
-| --------------- | ------------- | ----------------------------------------------------------------------- |
-| Any API request | 1200 / minute | IP address                                                              |
-| Sign in         | 30 / 15 min   | IP address                                                              |
-| Sign in         | 10 / 15 min   | account (email), so one account can't be guessed at from many addresses |
-| Register        | 10 / hour     | IP address                                                              |
-| Token refresh   | 120 / 15 min  | IP address                                                              |
-| Event catalog   | 300 / minute  | IP address                                                              |
-| Seat holds      | 120 / minute  | user                                                                    |
-| Checkout        | 20 / minute   | user                                                                    |
-| Payments        | 30 / minute   | user                                                                    |
-| Check-in scans  | 600 / minute  | user                                                                    |
+| Rule                            | Limit                           | Counted per                                                             |
+| ------------------------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| Any API request                 | 1200 / minute                   | IP address                                                              |
+| Sign in                         | 30 / 15 min                     | IP address                                                              |
+| Sign in                         | 10 / 15 min                     | account (email), so one account can't be guessed at from many addresses |
+| Register                        | 10 / hour                       | IP address                                                              |
+| Token refresh                   | 120 / 15 min                    | IP address                                                              |
+| Event catalog                   | 300 / minute                    | IP address                                                              |
+| Seat holds                      | 120 / minute                    | user                                                                    |
+| Checkout                        | 20 / minute                     | user                                                                    |
+| Payments                        | 30 / minute                     | user                                                                    |
+| Check-in scans                  | 600 / minute                    | user                                                                    |
+| Password reset requests         | 10 / hour; 3 / hour per account | IP address; account (email)                                             |
+| Reset, verify and confirm links | 30 / 15 min                     | IP address                                                              |
+| Resend verification email       | 5 / hour                        | user                                                                    |
+| Password and email changes      | 10 / 15 min                     | user                                                                    |
 
 Set `RATE_LIMITS=false` to turn them off (load tests do, since they register thousands of buyers from one address). Behind a reverse proxy the client address comes from `X-Forwarded-For`: `TRUST_PROXY` is the number of proxies in front of the API (`1` for the bundled nginx). Set it too high and clients can fake their address to dodge the limits.
 
@@ -308,10 +332,10 @@ npm run test:e2e                   # against http://localhost:8180 (E2E_BASE_URL
 docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full down -v
 ```
 
-**Load test** ([load/booking.js](load/booking.js), k6): 150 buyers at once, most wanting the same front rows, each registering, holding seats (or standing places), checking out and paying. It fails if p95 latency exceeds 300 ms for holds or 800 ms for checkout and payment, if more than 1% of requests error, or if any seat is sold twice, any area oversold, or the report disagrees with the attendee list. Run it against the isolated stack with rate limits off:
+**Load test** ([load/booking.js](load/booking.js), k6): 150 buyers at once, most wanting the same front rows, each registering, holding seats (or standing places), checking out and paying. It fails if p95 latency exceeds 300 ms for holds or 800 ms for checkout and payment, if more than 1% of requests error, or if any seat is sold twice, any area oversold, or the report disagrees with the attendee list. Run it against the isolated stack with rate limits and email verification off (its buyers can't open emails):
 
 ```bash
-RATE_LIMITS=false docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full up -d --build --wait
+RATE_LIMITS=false EMAIL_VERIFICATION_REQUIRED=false docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full up -d --build --wait
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8180 -v "$PWD/load:/load" grafana/k6:1.8.3 run /load/booking.js
 ```
 

@@ -9,6 +9,8 @@ import type { Metrics } from './lib/metrics.js';
 import type { RateLimiter } from './lib/rateLimit.js';
 import { createAuthenticate, createIdentify } from './middleware/authenticate.js';
 import { applyRateLimits } from './middleware/limits.js';
+import { createRequireVerifiedEmail } from './middleware/requireVerifiedEmail.js';
+import { AccountService, type AccountJobs } from './modules/account/account.service.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { originCheck } from './middleware/originCheck.js';
 import { genRequestId } from './middleware/requestId.js';
@@ -40,6 +42,8 @@ export type AppConfig = Pick<
   | 'COOKIE_SECURE'
   | 'TRUST_PROXY'
   | 'METRICS_TOKEN'
+  | 'APP_URL'
+  | 'EMAIL_VERIFICATION_REQUIRED'
 >;
 
 export interface AppDependencies {
@@ -52,6 +56,8 @@ export interface AppDependencies {
   payments: { provider: PaymentProvider; jobs: OrderJobs };
   tickets: TicketsService;
   checkIn: CheckInService;
+  /** Queues account emails (verification, password reset, notices). */
+  accountJobs: AccountJobs;
   /** Shared rate limiter (Redis). Omitted in most tests, which then run unlimited. */
   rateLimiter?: RateLimiter;
   /** Prometheus metrics; omitted in most tests. */
@@ -71,12 +77,19 @@ export function createApp({
   payments,
   tickets,
   checkIn,
+  accountJobs,
   rateLimiter,
   metrics,
 }: AppDependencies): Express {
   const signer = createAccessTokenSigner(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS);
   const authenticate = createAuthenticate(signer);
   const authService = new AuthService(signer, config.REFRESH_TOKEN_TTL_DAYS, logger);
+  const accountService = new AccountService({
+    auth: authService,
+    jobs: accountJobs,
+    appUrl: config.APP_URL,
+    logger,
+  });
   const cookieSettings = {
     secure: config.COOKIE_SECURE,
     accessTtlSeconds: config.ACCESS_TOKEN_TTL_SECONDS,
@@ -109,7 +122,12 @@ export function createApp({
   api.get('/', (_req, res) => {
     res.json({ name: 'GatePass API', version: 'v1' });
   });
-  api.use('/auth', authRouter(authService, cookieSettings, authenticate));
+  // Buying and creating an organization need a confirmed email address.
+  api.post(
+    ['/events/:eventId/checkout', '/orgs'],
+    createRequireVerifiedEmail(config.EMAIL_VERIFICATION_REQUIRED),
+  );
+  api.use('/auth', authRouter(authService, accountService, cookieSettings, authenticate));
   api.use(
     '/orgs',
     orgsRouter(new OrgsService(), authenticate, {

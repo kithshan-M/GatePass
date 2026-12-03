@@ -78,6 +78,12 @@ const envSchema = z
      * which register many users from one address.
      */
     RATE_LIMITS: booleanString.default(true),
+    /**
+     * Require a verified email address before checkout and before creating an
+     * organization. Leave on; turn off only for isolated load tests, whose
+     * buyers can't open verification emails.
+     */
+    EMAIL_VERIFICATION_REQUIRED: booleanString.default(true),
     /** Bearer token for GET /metrics (Prometheus). Unset disables the endpoint. */
     METRICS_TOKEN: z.string().min(16, 'must be at least 16 characters').optional(),
     /**

@@ -436,6 +436,7 @@ describe('BullMQ jobs', () => {
       tickets: services.tickets,
       store: services.store,
       holds: services.holds,
+      mailer: services.mailer,
       logger: createLogger({ level: 'silent' }),
       sweepEveryMs: 60_000,
     });
@@ -472,7 +473,8 @@ describe('BullMQ jobs', () => {
       const paid = await OrderModel.findOne({ orgId, _id: order.id }).lean();
       expect(paid!.ticketsIssuedAt).toBeTruthy();
       expect(paid!.ticketsEmailedAt).toBeTruthy();
-      expect(services.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
+      const ticketMails = services.mailer.sent.filter((m) => m.subject.startsWith('Your tickets'));
+      expect(ticketMails.map((m) => m.to)).toEqual(['alice@example.com']);
       expect(await queues.orders.getJobCounts('waiting', 'active')).toEqual({
         waiting: 0,
         active: 0,

@@ -2,6 +2,10 @@ import { Route, Routes } from 'react-router';
 import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth } from './auth/RequireAuth';
 import { Layout } from './components/Layout';
+import { AccountPage } from './pages/AccountPage';
+import { ConfirmEmailPage, VerifyEmailPage } from './pages/EmailLinkPages';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { CheckInPage } from './pages/CheckInPage';
 import { EventReportPage } from './pages/EventReportPage';
@@ -30,6 +34,18 @@ export function App() {
           <Route index element={<HomePage />} />
           <Route path="login" element={<LoginPage />} />
           <Route path="register" element={<RegisterPage />} />
+          <Route path="forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="reset-password" element={<ResetPasswordPage />} />
+          <Route path="verify-email" element={<VerifyEmailPage />} />
+          <Route path="confirm-email" element={<ConfirmEmailPage />} />
+          <Route
+            path="account"
+            element={
+              <RequireAuth>
+                <AccountPage />
+              </RequireAuth>
+            }
+          />
           <Route
             path="orgs"
             element={

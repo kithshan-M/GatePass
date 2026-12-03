@@ -19,7 +19,7 @@ export interface AuthResult {
   tokens: IssuedTokens;
 }
 
-interface ClientMeta {
+export interface ClientMeta {
   userAgent?: string;
 }
 
@@ -108,6 +108,35 @@ export class AuthService {
     const user = await UserModel.findById(userId);
     if (!user) throw new UnauthorizedError();
     return toPublicUser(user);
+  }
+
+  /** Starts a new session for a user who proved who they are another way (e.g. a reset link). */
+  async signIn(userId: Types.ObjectId | string, meta: ClientMeta = {}): Promise<AuthResult> {
+    const user = await UserModel.findById(userId);
+    if (!user) throw new UnauthorizedError();
+    return { user: toPublicUser(user), tokens: await this.startSession(user._id, meta) };
+  }
+
+  /** True when `password` is the user's current password. */
+  async checkPassword(userId: string, password: string): Promise<boolean> {
+    const user = await UserModel.findById(userId).select('+passwordHash');
+    // Hash even for a missing user, like login, so timing reveals nothing.
+    const valid = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
+    return user !== null && valid;
+  }
+
+  async setPassword(userId: Types.ObjectId | string, password: string): Promise<void> {
+    const passwordHash = await hashPassword(password);
+    await UserModel.updateOne({ _id: userId }, { $set: { passwordHash } });
+  }
+
+  /**
+   * Signs the user out on every device: no refresh token of theirs works any
+   * more. Access tokens already issued stay valid until they expire (at most
+   * ACCESS_TOKEN_TTL_SECONDS, 15 minutes by default).
+   */
+  async revokeAllSessions(userId: Types.ObjectId | string): Promise<void> {
+    await SessionModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } });
   }
 
   private startSession(userId: Types.ObjectId, meta: ClientMeta): Promise<IssuedTokens> {

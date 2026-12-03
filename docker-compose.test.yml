@@ -5,7 +5,8 @@
 #   ...run the tests against http://localhost:8180...
 #   docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full down -v
 #
-# Load tests register many users from one address: start with RATE_LIMITS=false.
+# Load tests register many users from one address and can't open verification
+# emails: start with RATE_LIMITS=false EMAIL_VERIFICATION_REQUIRED=false.
 
 services:
   mongo:
@@ -20,6 +21,7 @@ services:
       CORS_ORIGINS: http://localhost:8180
       APP_URL: http://localhost:8180
       RATE_LIMITS: ${RATE_LIMITS:-true}
+      EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-true}
   worker:
     environment:
       APP_URL: http://localhost:8180

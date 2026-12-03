@@ -42,6 +42,47 @@ async function api(
   return res.json();
 }
 
+/** The test stack's Mailpit, which catches every email the app sends. */
+const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8126';
+
+/**
+ * Waits for the newest email to `to` whose subject matches, and returns the
+ * account link in it (".../verify-email#token=..."), read from the real email.
+ */
+async function emailedLink(
+  request: APIRequestContext,
+  to: string,
+  subject: RegExp,
+): Promise<string> {
+  let link: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const search = await request.get(`${MAILPIT}/api/v1/search`, {
+          params: { query: `to:"${to}"` },
+        });
+        const { messages } = (await search.json()) as {
+          messages: { ID: string; Subject: string }[];
+        };
+        const message = messages.find((m) => subject.test(m.Subject)); // newest first
+        if (!message) return undefined;
+        const detail = await request.get(`${MAILPIT}/api/v1/message/${message.ID}`);
+        const { Text } = (await detail.json()) as { Text: string };
+        link = /https?:\/\/\S+#token=[A-Za-z0-9_-]+/.exec(Text)?.[0];
+        return link;
+      },
+      { message: `an email to ${to} matching ${subject}`, timeout: 20_000 },
+    )
+    .toBeTruthy();
+  return link!;
+}
+
+/** Confirms an account's email through the API, using the link from the real email. */
+async function verifyByEmail(request: APIRequestContext, to: string) {
+  const link = await emailedLink(request, to, /Confirm your email/);
+  await api(request, 'post', '/auth/email/verify', { token: link.split('#token=')[1] });
+}
+
 test('organizer publishes, buyer books and pays, staff check the ticket in', async ({
   browser,
 }) => {
@@ -57,6 +98,8 @@ test('organizer publishes, buyer books and pays, staff check the ticket in', asy
     name: 'Olivia Organizer',
     password: PASSWORD,
   });
+  // Creating an organization needs a confirmed email.
+  await verifyByEmail(org, `organizer-${run}@example.com`);
   const orgId: string = (await api(org, 'post', '/orgs', { name: `E2E Org ${run}` })).org.id;
   const venueId: string = (
     await api(org, 'post', `/orgs/${orgId}/venues`, {
@@ -96,6 +139,16 @@ test('organizer publishes, buyer books and pays, staff check the ticket in', asy
   await buyer.getByLabel('Password').fill(PASSWORD);
   await buyer.getByRole('button', { name: 'Create account' }).click();
   await expect(buyer.getByRole('link', { name: 'My tickets', exact: true })).toBeVisible();
+
+  // Buying needs a confirmed email: open the link from the real verification email.
+  await expect(buyer.getByText('Confirm your email address', { exact: true })).toBeVisible();
+  await buyer.goto(
+    await emailedLink(buyerContext.request, `buyer-${run}@example.com`, /Confirm your email/),
+  );
+  await expect(buyer.getByText(`buyer-${run}@example.com is confirmed`)).toBeVisible();
+  // The one-time token doesn't stay in the address bar.
+  expect(buyer.url()).not.toContain('token=');
+  await expect(buyer.getByText('Confirm your email address', { exact: true })).toBeHidden();
 
   await buyer.goto('/events');
   await buyer.getByLabel('Search').fill(run);
@@ -160,6 +213,41 @@ test('organizer publishes, buyer books and pays, staff check the ticket in', asy
 
   expect(errors, errors.join('\n')).toEqual([]);
   await Promise.all([organizer.close(), buyerContext.close(), viewerContext.close()]);
+});
+
+test('a forgotten password is reset from the emailed link', async ({ page, request }) => {
+  const errors: string[] = [];
+  watchErrors(page, errors);
+  const email = `forgetful-${run}@example.com`;
+  await api(request, 'post', '/auth/register', {
+    email,
+    name: 'Fran Forgetful',
+    password: PASSWORD,
+  });
+
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await page.getByLabel('Email').fill(email);
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
+
+  await page.goto(await emailedLink(request, email, /Reset your GatePass password/));
+  expect(page.url()).not.toContain('token=');
+  await page.getByLabel('New password').fill('a-brand-new-passphrase');
+  await page.getByRole('button', { name: 'Set new password' }).click();
+  await expect(page.getByRole('heading', { name: 'Password changed' })).toBeVisible();
+  // Signed in straight away, and the reset also confirmed the email.
+  await expect(page.getByRole('link', { name: /Your account/ })).toBeVisible();
+  await expect(page.getByText('Confirm your email address', { exact: true })).toBeHidden();
+
+  // The old password no longer works; the new one does.
+  const old = await request.post('/api/v1/auth/login', { data: { email, password: PASSWORD } });
+  expect(old.status()).toBe(401);
+  const fresh = await request.post('/api/v1/auth/login', {
+    data: { email, password: 'a-brand-new-passphrase' },
+  });
+  expect(fresh.status()).toBe(200);
+  expect(errors, errors.join('\n')).toEqual([]);
 });
 
 test('the browser enforces the security headers on the app', async ({ page }) => {

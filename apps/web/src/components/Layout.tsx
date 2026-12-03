@@ -1,5 +1,6 @@
 import { Link, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { VerifyEmailBanner } from './VerifyEmailBanner';
 
 export function Layout() {
   const { state, logout } = useAuth();
@@ -17,7 +18,13 @@ export function Layout() {
             <>
               <Link to="/tickets">My tickets</Link>
               <Link to="/orgs">Organizations</Link>
-              <span className="muted">{state.user.name}</span>
+              <Link
+                to="/account"
+                className="muted"
+                aria-label={`Your account (${state.user.name})`}
+              >
+                {state.user.name}
+              </Link>
               <button
                 type="button"
                 className="link-button"
@@ -40,6 +47,7 @@ export function Layout() {
         </nav>
       </header>
       <main className="shell">
+        <VerifyEmailBanner />
         <Outlet />
       </main>
     </>

@@ -1,8 +1,8 @@
 // k6 load test for the booking path: hold → checkout → pay, many buyers at once.
 //
-// Run against the isolated test stack with rate limits off (it registers many
-// buyers from one address):
-//   RATE_LIMITS=false docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full up -d --build --wait
+// Run against the isolated test stack with rate limits and email verification
+// off (it registers many buyers from one address, and they can't open emails):
+//   RATE_LIMITS=false EMAIL_VERIFICATION_REQUIRED=false docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full up -d --build --wait
 //   docker run --rm -i --network host -v "$PWD/load:/load" grafana/k6:1.8.3 run /load/booking.js
 // (On Docker Desktop for Windows/macOS use -e BASE_URL=http://host.docker.internal:8180 instead of --network host.)
 //

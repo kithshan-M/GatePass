@@ -12,6 +12,7 @@ import { OrdersService } from './modules/orders/orders.service.js';
 import { createPaymentProvider } from './modules/payments/index.js';
 import { TicketTokens } from './modules/tickets/ticketToken.js';
 import { TicketsService } from './modules/tickets/tickets.service.js';
+import { backfillEmailVerification } from './modules/users/user.model.js';
 
 /** BullMQ keys live under this prefix, next to the app's own "gp:" keys. */
 const QUEUE_PREFIX = 'gp:bull';
@@ -36,6 +37,12 @@ export async function createServices(
     }),
   ]);
 
+  const grandfathered = await backfillEmailVerification();
+  if (grandfathered > 0) {
+    logger.info({ users: grandfathered }, 'Existing accounts marked as verified');
+  }
+
+  const mailer = createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM, logger });
   const store = new HoldStore(redis);
   const holds = new HoldsService(store, broadcaster, {
     ttlSeconds: config.HOLD_TTL_SECONDS,
@@ -56,7 +63,7 @@ export async function createServices(
   const tokens = new TicketTokens(config.TICKET_SIGNING_SECRET);
   const tickets = new TicketsService({
     tokens,
-    mailer: createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM, logger }),
+    mailer,
     jobs,
     redis,
     appUrl: config.APP_URL,
@@ -86,6 +93,7 @@ export async function createServices(
         tickets,
         store,
         holds,
+        mailer,
         logger,
       }),
     close: async () => {

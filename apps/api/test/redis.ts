@@ -8,6 +8,7 @@ import { OrdersService, type OrderJobs } from '../src/modules/orders/orders.serv
 import { TicketTokens } from '../src/modules/tickets/ticketToken.js';
 import { TicketsService, type TicketJobs } from '../src/modules/tickets/tickets.service.js';
 import type { PaymentEvent, PaymentProvider } from '../src/modules/payments/provider.js';
+import type { AccountJobs } from '../src/modules/account/account.service.js';
 import { SimulatedProvider } from '../src/modules/payments/simulated.js';
 import {
   HoldsService,
@@ -92,9 +93,10 @@ export function buildHolds(opts: { ttlSeconds?: number; broadcaster?: SeatBroadc
 }
 
 /** Runs jobs immediately (or records them), instead of BullMQ. */
-export class InlineJobs implements OrderJobs, TicketJobs {
+export class InlineJobs implements OrderJobs, TicketJobs, AccountJobs {
   orders: OrdersService | null = null;
   tickets: TicketsService | null = null;
+  mailer: Mailer | null = null;
   readonly expiries: { orderId: string; at: Date }[] = [];
   readonly payments: PaymentEvent[] = [];
   readonly emails: { orderId: string; reason: 'issued' | 'resend' }[] = [];
@@ -126,6 +128,10 @@ export class InlineJobs implements OrderJobs, TicketJobs {
 
   async emailRefund(orderId: string) {
     await this.tickets!.emailRefund(orderId);
+  }
+
+  async sendAccountEmail(mail: Mail) {
+    await this.mailer!.send(mail);
   }
 }
 
@@ -173,6 +179,7 @@ export function buildServices(
   });
   jobs.orders = orders;
   jobs.tickets = tickets;
+  jobs.mailer = mailer;
   const checkIn = new CheckInService({ tokens, broadcaster, logger });
   return { store, holds, broadcaster, provider, jobs, orders, tickets, mailer, tokens, checkIn };
 }

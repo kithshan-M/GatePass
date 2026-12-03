@@ -1634,3 +1634,47 @@ textarea:disabled {
   stroke: var(--fg);
   stroke-width: 3;
 }
+
+/* ---------- Account ---------- */
+
+.badge--ok {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.badge--warn {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.5rem;
+  margin: 1rem 0 0;
+}
+
+.details dt {
+  color: var(--muted);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.narrow-form {
+  max-width: 24rem;
+}
+
+.verify-banner {
+  margin: 1rem 0 0;
+}
+
+.verify-banner p {
+  margin: 0;
+}
+
+.verify-banner p + p {
+  margin-top: 0.25rem;
+}

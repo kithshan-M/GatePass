@@ -35,6 +35,7 @@ async function main(): Promise<void> {
     payments: { provider, jobs },
     tickets: services.tickets,
     checkIn: services.checkIn,
+    accountJobs: jobs,
     rateLimiter: config.RATE_LIMITS ? new RateLimiter(redis) : undefined,
     metrics,
   });
