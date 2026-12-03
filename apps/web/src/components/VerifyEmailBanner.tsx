@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { ApiError, api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { useT } from '../i18n';
 
 /** "Resend the email" with feedback; the API limits it to a few times an hour. */
 export function ResendVerification() {
   const { reload } = useAuth();
+  const { t } = useT();
   const [state, setState] = useState<
     { status: 'idle' | 'sending' | 'sent' } | { status: 'error'; message: string }
   >({ status: 'idle' });
@@ -20,17 +22,13 @@ export function ResendVerification() {
     } catch (err) {
       setState({
         status: 'error',
-        message: err instanceof ApiError ? err.message : 'Could not send the email. Try again.',
+        message: err instanceof ApiError ? err.message : t('resend.error'),
       });
     }
   }
 
   if (state.status === 'sent') {
-    return (
-      <span role="status">
-        Sent. Check your inbox (and spam folder) for the newest email: earlier links stop working.
-      </span>
-    );
+    return <span role="status">{t('resend.sent')}</span>;
   }
   return (
     <>
@@ -40,7 +38,7 @@ export function ResendVerification() {
         onClick={resend}
         disabled={state.status === 'sending'}
       >
-        {state.status === 'sending' ? 'Sending…' : 'Resend the email'}
+        {state.status === 'sending' ? t('common.sending') : t('resend.button')}
       </button>
       {state.status === 'error' && (
         <span role="alert" className="field-error">
@@ -58,12 +56,15 @@ export function ResendVerification() {
  */
 export function VerifyEmailBanner() {
   const { state } = useAuth();
+  const { rich, t } = useT();
   if (state.status !== 'authenticated' || state.user.emailVerified) return null;
   return (
     <div className="notice verify-banner">
       <p>
-        <strong>Confirm your email address</strong> to buy tickets and create organizations. We sent
-        a link to <strong>{state.user.email}</strong>.
+        {rich('banner.verify', {
+          confirm: <strong>{t('banner.confirm')}</strong>,
+          email: <strong>{state.user.email}</strong>,
+        })}
       </p>
       <p>
         <ResendVerification />

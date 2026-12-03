@@ -17,6 +17,10 @@ import { genRequestId } from './middleware/requestId.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { createAccessTokenSigner } from './modules/auth/tokens.js';
+import { TwoFactorService } from './modules/auth/twoFactor.service.js';
+import { AuditLog } from './modules/audit/audit.service.js';
+import { PrivacyService } from './modules/privacy/privacy.service.js';
+import { createSecretBox } from './lib/secretBox.js';
 import type { CheckInService } from './modules/checkin/checkin.service.js';
 import { CatalogService } from './modules/events/catalog.service.js';
 import { EventsService } from './modules/events/events.service.js';
@@ -51,6 +55,7 @@ export type AppConfig = Pick<
   | 'APP_URL'
   | 'EMAIL_VERIFICATION_REQUIRED'
 > &
+  Partial<Pick<Config, 'DATA_ENCRYPTION_KEY'>> &
   Partial<WalletConfig>;
 
 export interface AppDependencies {
@@ -100,6 +105,17 @@ export function createApp({
     appUrl: config.APP_URL,
     logger,
   });
+  const twoFactor = new TwoFactorService({
+    auth: authService,
+    box: createSecretBox({
+      key: config.DATA_ENCRYPTION_KEY,
+      fallbackSecret: config.JWT_ACCESS_SECRET,
+    }),
+    jobs: accountJobs,
+    logger,
+  });
+  const privacy = new PrivacyService({ auth: authService, twoFactor, jobs: accountJobs, logger });
+  const audit = new AuditLog(logger);
   const cookieSettings = {
     secure: config.COOKIE_SECURE,
     accessTtlSeconds: config.ACCESS_TOKEN_TTL_SECONDS,
@@ -141,7 +157,10 @@ export function createApp({
     ['/events/:eventId/checkout', '/orgs'],
     createRequireVerifiedEmail(config.EMAIL_VERIFICATION_REQUIRED),
   );
-  api.use('/auth', authRouter(authService, accountService, cookieSettings, authenticate));
+  api.use(
+    '/auth',
+    authRouter(authService, accountService, cookieSettings, authenticate, twoFactor, privacy),
+  );
   api.use(
     '/orgs',
     orgsRouter(new OrgsService(), authenticate, {
@@ -149,6 +168,7 @@ export function createApp({
       orders,
       reports: new ReportsService(),
       payouts,
+      audit,
       events: new EventsService({
         // Cancelling an event refunds its buyers, in the background.
         onCancelled: (orgId, eventId) => payments.jobs.refundEvent(orgId, eventId),

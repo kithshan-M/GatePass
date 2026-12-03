@@ -18,7 +18,7 @@ Each phase ends in a working, tested, mergeable state. Phases build on each othe
 | 11  | ✅ **Organizer payouts**               | Stripe Connect onboarding per organization, payments routed to the organizer's account, optional platform fee per ticket, payout status on the dashboard, refunds charged to the organizer                                     |
 | 12  | ✅ **Pricing & selling tools**         | Promo and discount codes (percent or fixed, usage limits, expiry), partial refunds, booking fees and taxes shown at checkout, sales windows (early bird → regular price)                                                       |
 | 13  | ✅ **Door & ticket experience**        | Offline-capable check-in scanner (installable PWA that syncs later), Apple Wallet and Google Wallet passes, ticket transfer to another person                                                                                  |
-| 14  | **Operations & trust**                 | Audit log (refunds, cancellations, role changes), two-factor sign-in for owners and admins, personal data export and account deletion, multiple languages                                                                      |
+| 14  | ✅ **Operations & trust**              | Audit log (refunds, cancellations, role changes), two-factor sign-in for owners and admins, personal data export and account deletion, multiple languages                                                                      |
 
 ## Architecture principles
 

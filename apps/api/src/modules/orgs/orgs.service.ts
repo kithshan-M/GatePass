@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  validationFailed,
+} from '../../lib/errors.js';
 import { isDuplicateKeyError } from '../../lib/mongoErrors.js';
 import { UserModel } from '../users/user.model.js';
 import { MembershipModel } from './membership.model.js';
@@ -46,19 +51,48 @@ export class OrgsService {
     return toPublicOrg(org);
   }
 
-  async update(orgId: string, input: { name?: string }) {
-    const org = await OrganizationModel.findByIdAndUpdate(
-      orgId,
+  /**
+   * Renames the organization and/or changes its two-step sign-in rule.
+   * Only owners change the rule, and only once they use two-step sign-in
+   * themselves (otherwise they would lock themselves out of their own role).
+   * Returns the organization before and after, for the audit log.
+   */
+  async update(actor: Actor, input: { name?: string; requireTwoFactor?: boolean }) {
+    if (input.requireTwoFactor !== undefined) {
+      if (actor.role !== 'owner') {
+        throw new ForbiddenError('Only owners can change the two-step sign-in rule');
+      }
+      if (input.requireTwoFactor) {
+        const me = await UserModel.findById(actor.userId).select({ twoFactorEnabledAt: 1 }).lean();
+        if (!me?.twoFactorEnabledAt) {
+          throw validationFailed(
+            [
+              {
+                path: 'requireTwoFactor',
+                message: 'turn on two-step sign-in for your own account first',
+              },
+            ],
+            'Turn on two-step sign-in for your own account first',
+          );
+        }
+      }
+    }
+    const before = await OrganizationModel.findByIdAndUpdate(
+      actor.orgId,
       { $set: input },
-      { returnDocument: 'after' },
+      { returnDocument: 'before' },
     );
-    if (!org) throw new NotFoundError('Organization not found');
-    return toPublicOrg(org);
+    if (!before) throw new NotFoundError('Organization not found');
+    const after = await OrganizationModel.findById(actor.orgId);
+    if (!after) throw new NotFoundError('Organization not found');
+    return { before: toPublicOrg(before), org: toPublicOrg(after) };
   }
 
   async listMembers(orgId: string) {
     const memberships = await MembershipModel.find({ orgId })
-      .populate<{ userId: { _id: unknown; email: string; name: string } }>('userId', 'email name')
+      .populate<{
+        userId: { _id: unknown; email: string; name: string; twoFactorEnabledAt?: Date | null };
+      }>('userId', 'email name twoFactorEnabledAt')
       .sort({ createdAt: 1 })
       .lean();
     return memberships
@@ -66,6 +100,7 @@ export class OrgsService {
       .map((m) => ({
         user: { id: String(m.userId._id), email: m.userId.email, name: m.userId.name },
         role: m.role,
+        twoFactor: m.userId.twoFactorEnabledAt != null,
         joinedAt: m.createdAt,
       }));
   }
@@ -87,6 +122,7 @@ export class OrgsService {
       return {
         user: { id: user._id.toString(), email: user.email, name: user.name },
         role: membership.role,
+        twoFactor: user.twoFactorEnabledAt != null,
         joinedAt: membership.createdAt,
       };
     } catch (err) {
@@ -100,7 +136,8 @@ export class OrgsService {
     if ((target.role === 'owner' || role === 'owner') && actor.role !== 'owner') {
       throw new ForbiddenError('Only owners can grant or remove the owner role');
     }
-    if (target.role === role) return { userId: targetUserId, role };
+    const previousRole = target.role;
+    if (previousRole === role) return { userId: targetUserId, role, previousRole };
 
     if (target.role === 'owner') {
       await this.loseOwner(actor.orgId, () =>
@@ -117,10 +154,11 @@ export class OrgsService {
       if (changed.modifiedCount === 0) throw new ConflictError(CHANGED);
       if (role === 'owner') await this.gainOwner(actor.orgId);
     }
-    return { userId: targetUserId, role };
+    return { userId: targetUserId, role, previousRole };
   }
 
-  async removeMember(actor: Actor, targetUserId: string) {
+  /** Returns the role the member had, for the audit log. */
+  async removeMember(actor: Actor, targetUserId: string): Promise<{ role: Role }> {
     const target = await this.findMembership(actor.orgId, targetUserId);
     const isSelf = targetUserId === actor.userId;
     if (!isSelf) {
@@ -138,6 +176,7 @@ export class OrgsService {
     } else {
       await MembershipModel.deleteOne({ orgId: actor.orgId, _id: target._id });
     }
+    return { role: target.role };
   }
 
   private async findMembership(orgId: string, userId: string) {

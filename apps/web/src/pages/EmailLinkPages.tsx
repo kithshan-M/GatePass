@@ -5,6 +5,7 @@ import type { CurrentUser } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useLinkToken } from '../auth/linkToken';
 import { ResendVerification } from '../components/VerifyEmailBanner';
+import { useT } from '../i18n';
 
 type Outcome =
   | { status: 'working' }
@@ -19,6 +20,7 @@ type Outcome =
 function useLinkAction(endpoint: string): Outcome {
   const token = useLinkToken();
   const { reload } = useAuth();
+  const { t } = useT();
   const [outcome, setOutcome] = useState<Outcome>(
     token ? { status: 'working' } : { status: 'invalid' },
   );
@@ -40,12 +42,11 @@ function useLinkAction(endpoint: string): Outcome {
         } else {
           setOutcome({
             status: 'error',
-            message:
-              err instanceof ApiError ? err.message : 'Something went wrong. Try the link again.',
+            message: err instanceof ApiError ? err.message : t('emailLink.error'),
           });
         }
       });
-  }, [endpoint, token, reload]);
+  }, [endpoint, token, reload, t]);
 
   return outcome;
 }
@@ -53,20 +54,20 @@ function useLinkAction(endpoint: string): Outcome {
 export function VerifyEmailPage() {
   const outcome = useLinkAction('/auth/email/verify');
   const { state } = useAuth();
+  const { t, rich } = useT();
 
   return (
     <section className="card narrow">
-      <h1>Confirm your email</h1>
-      {outcome.status === 'working' && <p role="status">Confirming your email address…</p>}
+      <h1>{t('verify.title')}</h1>
+      {outcome.status === 'working' && <p role="status">{t('verify.working')}</p>}
       {outcome.status === 'done' && (
         <>
           <p role="status" className="success-panel">
-            <strong>{outcome.user.email}</strong> is confirmed. You can buy tickets and create
-            organizations now.
+            {rich('verify.done', { email: <strong>{outcome.user.email}</strong> })}
           </p>
           <p>
             <Link to="/events" className="button">
-              Browse events
+              {t('common.browseEvents')}
             </Link>
           </p>
         </>
@@ -74,18 +75,19 @@ export function VerifyEmailPage() {
       {outcome.status === 'invalid' && (
         <>
           <p role="alert" className="alert">
-            This link is invalid or has expired. Links work once, for 48 hours, and only the newest
-            one we sent.
+            {t('verify.invalid')}
           </p>
           {state.status === 'authenticated' ? (
             state.user.emailVerified ? (
-              <p>Your email address is already confirmed: you&apos;re all set.</p>
+              <p>{t('verify.already')}</p>
             ) : (
               <ResendVerification />
             )
           ) : (
             <p>
-              <Link to="/login">Sign in</Link> to get a new link.
+              {rich('verify.signInForLink', {
+                link: <Link to="/login">{t('common.signIn')}</Link>,
+              })}
             </p>
           )}
         </>
@@ -101,30 +103,31 @@ export function VerifyEmailPage() {
 
 export function ConfirmEmailPage() {
   const outcome = useLinkAction('/auth/email/change/confirm');
+  const { t, rich } = useT();
 
   return (
     <section className="card narrow">
-      <h1>Confirm your new email</h1>
-      {outcome.status === 'working' && <p role="status">Switching your email address…</p>}
+      <h1>{t('confirmEmail.title')}</h1>
+      {outcome.status === 'working' && <p role="status">{t('confirmEmail.working')}</p>}
       {outcome.status === 'done' && (
         <>
           <p role="status" className="success-panel">
-            Your account now uses <strong>{outcome.user.email}</strong>. Sign in with it from now
-            on.
+            {rich('confirmEmail.done', { email: <strong>{outcome.user.email}</strong> })}
           </p>
           <p>
-            <Link to="/account">Go to your account</Link>
+            <Link to="/account">{t('confirmEmail.goAccount')}</Link>
           </p>
         </>
       )}
       {outcome.status === 'invalid' && (
         <>
           <p role="alert" className="alert">
-            This link is invalid or has expired. Links work once, for 24 hours, and only the newest
-            one you asked for.
+            {t('confirmEmail.invalid')}
           </p>
           <p>
-            You can start the change again from <Link to="/account">your account</Link>.
+            {rich('confirmEmail.restart', {
+              link: <Link to="/account">{t('confirmEmail.yourAccount')}</Link>,
+            })}
           </p>
         </>
       )}

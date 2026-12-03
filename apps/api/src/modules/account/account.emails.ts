@@ -154,3 +154,58 @@ export function passwordChangedMail(input: {
     footer: NOT_YOU,
   });
 }
+
+export function twoFactorEnabledMail(input: { to: string; name: string }): Mail {
+  return accountEmail({
+    to: input.to,
+    subject: 'Two-step sign-in is on',
+    heading: 'Two-step sign-in is on',
+    greeting: `Hi ${input.name},`,
+    lines: [
+      'Signing in to GatePass now needs a code from your authenticator app as well as your password. Every other device was signed out.',
+      'Keep your recovery codes somewhere safe: they are the way back in if you lose your phone.',
+    ],
+    footer: NOT_YOU,
+  });
+}
+
+export function twoFactorDisabledMail(input: { to: string; name: string }): Mail {
+  return accountEmail({
+    to: input.to,
+    subject: 'Two-step sign-in was turned off',
+    heading: 'Two-step sign-in was turned off',
+    greeting: `Hi ${input.name},`,
+    lines: ['Signing in to GatePass now needs only your password.'],
+    footer: NOT_YOU,
+  });
+}
+
+export function recoveryCodeUsedMail(input: { to: string; name: string; left: number }): Mail {
+  return accountEmail({
+    to: input.to,
+    subject: 'A recovery code was used to sign in',
+    heading: 'A recovery code was used',
+    greeting: `Hi ${input.name},`,
+    lines: [
+      `Someone signed in to your GatePass account with one of your recovery codes. ${input.left === 1 ? '1 code is' : `${input.left} codes are`} left.`,
+      input.left <= 3
+        ? 'You are running low: make new codes from your account settings.'
+        : 'Each code works only once.',
+    ],
+    footer: NOT_YOU,
+  });
+}
+
+export function accountDeletedMail(input: { to: string; name: string }): Mail {
+  return accountEmail({
+    to: input.to,
+    subject: 'Your GatePass account was deleted',
+    heading: 'Your account was deleted',
+    greeting: `Hi ${input.name},`,
+    lines: [
+      'Your GatePass account and your personal details have been deleted, and every device was signed out.',
+      'Organizers keep the records of orders you paid for (amounts and dates, without your name or email), as tax and accounting rules require.',
+    ],
+    footer: 'If you did not ask for this, contact us straight away.',
+  });
+}

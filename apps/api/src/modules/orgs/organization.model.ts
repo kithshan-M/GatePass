@@ -14,6 +14,11 @@ const organizationSchema = new Schema(
      */
     ownerCount: { type: Number, min: 0 },
     /**
+     * Owners and admins must use two-step sign-in. Until they turn it on,
+     * they can only do what staff can (see requireOrgRole).
+     */
+    requireTwoFactor: { type: Boolean, default: false },
+    /**
      * Where the organization's share of ticket sales goes (Stripe Connect, or
      * simulated). The status fields mirror the provider's account, refreshed
      * when the payouts page is opened or an account webhook arrives.
@@ -51,6 +56,7 @@ export function toPublicOrg(org: OrganizationDocument) {
     id: org._id.toString(),
     name: org.name,
     slug: org.slug,
+    requireTwoFactor: org.requireTwoFactor ?? false,
     createdAt: org.createdAt,
   };
 }

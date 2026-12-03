@@ -15,7 +15,12 @@ type AuthState =
 
 interface AuthContextValue {
   state: AuthState;
-  login(email: string, password: string): Promise<void>;
+  /**
+   * Signs in with a password. With two-step sign-in on, nothing is signed in
+   * yet: the returned challenge goes to `completeTwoFactor` with a code.
+   */
+  login(email: string, password: string): Promise<{ challenge: string } | null>;
+  completeTwoFactor(challenge: string, code: string): Promise<void>;
   register(name: string, email: string, password: string): Promise<void>;
   logout(): Promise<void>;
   /** Re-reads the user and memberships, e.g. after creating or leaving an org. */
@@ -97,7 +102,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       state,
       reload,
       login: async (email, password) => {
-        await api('/auth/login', { method: 'POST', body: { email, password } });
+        const res = await api<{ twoFactorRequired?: boolean; challenge?: string }>('/auth/login', {
+          method: 'POST',
+          body: { email, password },
+        });
+        if (res.twoFactorRequired && res.challenge) return { challenge: res.challenge };
+        await reload();
+        return null;
+      },
+      completeTwoFactor: async (challenge, code) => {
+        await api('/auth/login/two-factor', { method: 'POST', body: { challenge, code } });
         await reload();
       },
       register: async (name, email, password) => {

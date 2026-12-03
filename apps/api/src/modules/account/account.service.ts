@@ -80,7 +80,7 @@ export class AccountService {
       (await UserModel.findOneAndUpdate(
         { ...owner, emailVerifiedAt: null },
         { $set: { emailVerifiedAt: new Date() } },
-        { new: true },
+        { returnDocument: 'after' },
       )) ?? (await UserModel.findOne(owner)); // already verified: fine
     if (!user) throw invalidLink();
     return toPublicUser(user);
@@ -107,8 +107,16 @@ export class AccountService {
     }
   }
 
-  /** Sets a new password from a reset link, signs out every device, and signs this one in. */
-  async resetPassword(rawToken: string, password: string, meta: ClientMeta): Promise<AuthResult> {
+  /**
+   * Sets a new password from a reset link, signs out every device, and signs
+   * this one in. Not with two-step sign-in on: an email link alone mustn't
+   * get past the second step, so they sign in with the new password and a code.
+   */
+  async resetPassword(
+    rawToken: string,
+    password: string,
+    meta: ClientMeta,
+  ): Promise<AuthResult | { user: PublicUser; tokens: null }> {
     const link = await this.consume(rawToken, 'reset_password');
     const user = await UserModel.findOne({ _id: link.userId, email: link.email });
     if (!user) throw invalidLink();
@@ -120,6 +128,7 @@ export class AccountService {
     }
     await this.deps.auth.revokeAllSessions(user._id);
     await this.notify(passwordChangedMail({ to: user.email, name: user.name, how: 'reset' }));
+    if (user.twoFactorEnabledAt) return { user: toPublicUser(user), tokens: null };
     return this.deps.auth.signIn(user._id, meta);
   }
 
@@ -181,7 +190,7 @@ export class AccountService {
       user = await UserModel.findByIdAndUpdate(
         before._id,
         { $set: { email: link.email, emailVerifiedAt: new Date() } },
-        { new: true },
+        { returnDocument: 'after' },
       );
     } catch (err) {
       if (isDuplicateKeyError(err)) {

@@ -164,7 +164,7 @@ Logs never contain passwords, tokens or payment secrets. Each container keeps at
   docker compose --profile mongo exec -T mongo mongorestore --archive --gzip --drop < gatepass-YYYY-MM-DD.archive.gz
   ```
 
-- **`.env`:** keep a copy somewhere safe. Losing `TICKET_SIGNING_SECRET` makes every issued ticket unscannable.
+- **`.env`:** keep a copy somewhere safe. Losing `TICKET_SIGNING_SECRET` makes every issued ticket unscannable. Losing `DATA_ENCRYPTION_KEY` turns off two-step sign-in for everyone who uses it (they would need their recovery codes).
 - **Redis** holds short-lived data (holds, queues, rate limits) and doesn't need backups.
 
 ## Trying it on your own machine

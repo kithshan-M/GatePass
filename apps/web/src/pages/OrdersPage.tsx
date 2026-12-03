@@ -3,22 +3,16 @@ import { Link } from 'react-router';
 import { ApiError, api } from '../api/client';
 import type { Order, OrderStatus } from '../api/types';
 import { formatMoney } from '../lib/money';
+import { useT } from '../i18n';
 import { formatInZone } from '../lib/time';
 
-const STATUS_LABEL: Record<OrderStatus, string> = {
-  pending_payment: 'Awaiting payment',
-  paid: 'Paid',
-  expired: 'Expired',
-  cancelled: 'Cancelled',
-  failed: 'Failed · refunded',
-  refunded: 'Refunded',
-};
-
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
-  return <span className={`badge order--${status}`}>{STATUS_LABEL[status]}</span>;
+  const { t } = useT();
+  return <span className={`badge order--${status}`}>{t(`orderStatus.${status}`)}</span>;
 }
 
 export function OrdersPage() {
+  const { t, tn, rich, intlLocale } = useT();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,26 +21,25 @@ export function OrdersPage() {
     api<{ orders: Order[] }>('/orders').then(
       (res) => !cancelled && setOrders(res.orders),
       (err: unknown) =>
-        !cancelled &&
-        setError(err instanceof ApiError ? err.message : 'Could not load your orders.'),
+        !cancelled && setError(err instanceof ApiError ? err.message : t('orders.loadError')),
     );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   return (
     <>
-      <h1>Your orders</h1>
+      <h1>{t('orders.title')}</h1>
       {error && (
         <p className="alert" role="alert">
           {error}
         </p>
       )}
-      {orders === null && !error && <p className="muted">Loading…</p>}
+      {orders === null && !error && <p className="muted">{t('common.loading')}</p>}
       {orders?.length === 0 && (
         <p className="muted">
-          No orders yet. <Link to="/events">Find an event</Link>.
+          {rich('orders.none', { link: <Link to="/events">{t('common.findEvent')}</Link> })}
         </p>
       )}
       {orders && orders.length > 0 && (
@@ -56,10 +49,12 @@ export function OrdersPage() {
               <div>
                 <Link to={`/orders/${order.id}`}>{order.event.title}</Link>
                 <div className="muted small">
-                  {formatInZone(order.event.startsAt, order.event.timezone)} · {order.ticketCount}{' '}
-                  {order.ticketCount === 1 ? 'ticket' : 'tickets'} ·{' '}
-                  {order.total === 0 ? 'Free' : formatMoney(order.total, order.currency)} ·{' '}
-                  {order.reference}
+                  {formatInZone(order.event.startsAt, order.event.timezone, intlLocale)} ·{' '}
+                  {tn('orders.tickets', order.ticketCount)} ·{' '}
+                  {order.total === 0
+                    ? t('common.free')
+                    : formatMoney(order.total, order.currency, intlLocale)}{' '}
+                  · {order.reference}
                 </div>
               </div>
               <OrderStatusBadge status={order.status} />

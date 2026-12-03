@@ -8,6 +8,8 @@ import {
   updateOrgSchema,
 } from './orgs.schemas.js';
 import type { Actor, OrgsService } from './orgs.service.js';
+import { auditRouter } from '../audit/audit.routes.js';
+import { auditContext, type AuditLog } from '../audit/audit.service.js';
 import { checkInRouter } from '../checkin/checkin.routes.js';
 import type { CheckInService } from '../checkin/checkin.service.js';
 import { orgEventsRouter } from '../events/events.routes.js';
@@ -36,8 +38,10 @@ export function orgsRouter(
     reports: ReportsService;
     orders: OrdersService;
     payouts: PayoutsService;
+    audit: AuditLog;
   },
 ): Router {
+  const { audit } = deps;
   const router = Router();
   router.use(authenticate);
   // Before the general /events mount, so the org lookup runs once.
@@ -47,7 +51,8 @@ export function orgsRouter(
     checkInRouter(deps.checkIn),
   );
   // Reports, order lists and refunds (admins), also ahead of the /events mount.
-  router.use(reportsRouter(deps.reports, deps.orders));
+  router.use(reportsRouter(deps.reports, deps.orders, audit));
+  router.use(auditRouter(audit));
   router.use(payoutsRouter(deps.payouts));
   router.use(promosRouter(new PromosService()));
 
@@ -57,12 +62,34 @@ export function orgsRouter(
   });
 
   router.get('/:orgId', requireOrgRole('staff'), async (req, res) => {
-    res.json({ org: await orgs.get(req.tenant!.orgId), role: req.tenant!.role });
+    res.json({
+      org: await orgs.get(req.tenant!.orgId),
+      role: req.tenant!.role,
+      // Set when two-step sign-in is required here and they haven't turned it on.
+      ...(req.tenant!.restrictedFrom && { restrictedFrom: req.tenant!.restrictedFrom }),
+    });
   });
 
   router.patch('/:orgId', requireOrgRole('admin'), async (req, res) => {
     const input = updateOrgSchema.parse(req.body);
-    res.json({ org: await orgs.update(req.tenant!.orgId, input) });
+    const { before, org } = await orgs.update(actorOf(req), input);
+    const target = { type: 'org' as const, id: org.id, label: org.name };
+    if (before.name !== org.name) {
+      await audit.record({
+        ...auditContext(req),
+        action: 'org.renamed',
+        target,
+        details: { from: before.name, to: org.name },
+      });
+    }
+    if (before.requireTwoFactor !== org.requireTwoFactor) {
+      await audit.record({
+        ...auditContext(req),
+        action: org.requireTwoFactor ? 'org.two_factor_required' : 'org.two_factor_optional',
+        target,
+      });
+    }
+    res.json({ org });
   });
 
   router.get('/:orgId/members', requireOrgRole('admin'), async (req, res) => {
@@ -71,24 +98,47 @@ export function orgsRouter(
 
   router.post('/:orgId/members', requireOrgRole('admin'), async (req, res) => {
     const input = addMemberSchema.parse(req.body);
-    res.status(201).json({ member: await orgs.addMember(actorOf(req), input) });
+    const member = await orgs.addMember(actorOf(req), input);
+    await audit.record({
+      ...auditContext(req),
+      action: 'member.added',
+      target: { type: 'user', id: member.user.id },
+      details: { role: member.role },
+    });
+    res.status(201).json({ member });
   });
 
   router.patch('/:orgId/members/:userId', requireOrgRole('admin'), async (req, res) => {
     const { userId } = memberParamsSchema.parse(req.params);
     const { role } = changeRoleSchema.parse(req.body);
-    res.json({ member: await orgs.changeRole(actorOf(req), userId, role) });
+    const { previousRole, ...member } = await orgs.changeRole(actorOf(req), userId, role);
+    if (previousRole !== role) {
+      await audit.record({
+        ...auditContext(req),
+        action: 'member.role_changed',
+        target: { type: 'user', id: userId },
+        details: { from: previousRole, to: role },
+      });
+    }
+    res.json({ member });
   });
 
   // Staff may call this to leave; the service enforces who can remove whom.
   router.delete('/:orgId/members/:userId', requireOrgRole('staff'), async (req, res) => {
     const { userId } = memberParamsSchema.parse(req.params);
-    await orgs.removeMember(actorOf(req), userId);
+    const removed = await orgs.removeMember(actorOf(req), userId);
+    const self = userId === req.auth!.userId;
+    await audit.record({
+      ...auditContext(req),
+      action: self ? 'member.left' : 'member.removed',
+      target: { type: 'user', id: userId },
+      details: { role: removed.role },
+    });
     res.status(204).end();
   });
 
   router.use('/:orgId/venues', requireOrgRole('staff'), venuesRouter(new VenuesService()));
-  router.use('/:orgId/events', requireOrgRole('staff'), orgEventsRouter(deps.events));
+  router.use('/:orgId/events', requireOrgRole('staff'), orgEventsRouter(deps.events, audit));
 
   return router;
 }

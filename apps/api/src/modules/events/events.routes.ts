@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { minRole } from '../../middleware/requireOrgRole.js';
+import { auditContext, type AuditLog } from '../audit/audit.service.js';
 import type { CatalogService } from './catalog.service.js';
 import {
   cancelEventSchema,
@@ -15,7 +16,7 @@ import type { EventsService } from './events.service.js';
  * Mounted at /orgs/:orgId/events behind requireOrgRole('staff'):
  * every member can view events; admins and owners manage them.
  */
-export function orgEventsRouter(events: EventsService): Router {
+export function orgEventsRouter(events: EventsService, audit: AuditLog): Router {
   const router = Router({ mergeParams: true });
   const id = (params: unknown) => eventParamsSchema.parse(params).eventId;
 
@@ -50,7 +51,14 @@ export function orgEventsRouter(events: EventsService): Router {
 
   router.post('/:eventId/cancel', minRole('admin'), async (req, res) => {
     const { reason } = cancelEventSchema.parse(req.body);
-    res.json({ event: await events.cancel(req.tenant!.orgId, id(req.params), reason) });
+    const event = await events.cancel(req.tenant!.orgId, id(req.params), reason);
+    await audit.record({
+      ...auditContext(req),
+      action: 'event.cancelled',
+      target: { type: 'event', id: event.id, label: event.title },
+      details: { reason },
+    });
+    res.json({ event });
   });
 
   router.delete('/:eventId', minRole('admin'), async (req, res) => {

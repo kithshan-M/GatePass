@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { singleLine } from '../../lib/validation.js';
+import { LOCALES } from '../users/user.model.js';
 
 export const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 
@@ -29,3 +30,19 @@ export const changePasswordSchema = z.object({
   newPassword,
 });
 export const changeEmailSchema = z.object({ password: existingPassword, newEmail: email });
+
+/** An authenticator-app code (6 digits) or a recovery code ("k7m2q-x9p4w"). */
+const secondFactorCode = z.string().trim().min(6).max(20);
+export const challengeSchema = z.object({ challenge: linkToken, code: secondFactorCode });
+export const passwordOnlySchema = z.object({ password: existingPassword });
+export const enableTwoFactorSchema = z.object({ code: secondFactorCode });
+export const passwordAndCodeSchema = z.object({
+  password: existingPassword,
+  code: secondFactorCode,
+});
+export const deleteAccountSchema = z.object({
+  password: existingPassword,
+  /** Required when two-step sign-in is on. */
+  code: secondFactorCode.optional(),
+});
+export const updateMeSchema = z.object({ locale: z.enum(LOCALES).nullable() });

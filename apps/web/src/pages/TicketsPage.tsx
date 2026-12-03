@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, api } from '../api/client';
 import type { Ticket } from '../api/types';
+import { useT } from '../i18n';
 import { formatInZone } from '../lib/time';
 
 interface EventGroup {
@@ -22,9 +23,12 @@ export function groupByEvent(tickets: Ticket[]): EventGroup[] {
 }
 
 export function TicketStatus({ ticket }: { ticket: Pick<Ticket, 'status' | 'checkedInAt'> }) {
-  if (ticket.status === 'void') return <span className="badge order--failed">Void</span>;
-  if (ticket.checkedInAt) return <span className="badge">Used</span>;
-  return <span className="badge order--paid">Valid</span>;
+  const { t } = useT();
+  if (ticket.status === 'void') {
+    return <span className="badge order--failed">{t('ticketStatus.void')}</span>;
+  }
+  if (ticket.checkedInAt) return <span className="badge">{t('ticketStatus.used')}</span>;
+  return <span className="badge order--paid">{t('ticketStatus.valid')}</span>;
 }
 
 /** Upcoming events (not ended yet) first, then past ones, as of `now`. */
@@ -38,6 +42,7 @@ export function splitByTime(tickets: Ticket[], now: number) {
 }
 
 export function TicketsPage() {
+  const { t, rich } = useT();
   // Split when loaded, so rendering never reads the clock.
   const [tickets, setTickets] = useState<ReturnType<typeof splitByTime> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,13 +52,12 @@ export function TicketsPage() {
     api<{ tickets: Ticket[] }>('/tickets').then(
       (res) => !cancelled && setTickets(splitByTime(res.tickets, Date.now())),
       (err: unknown) =>
-        !cancelled &&
-        setError(err instanceof ApiError ? err.message : 'Could not load your tickets.'),
+        !cancelled && setError(err instanceof ApiError ? err.message : t('tickets.loadError')),
     );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   if (error)
     return (
@@ -61,16 +65,16 @@ export function TicketsPage() {
         {error}
       </p>
     );
-  if (!tickets) return <p className="muted">Loading…</p>;
+  if (!tickets) return <p className="muted">{t('common.loading')}</p>;
 
   const { upcoming, past } = tickets;
 
   return (
     <>
-      <h1>My tickets</h1>
+      <h1>{t('tickets.title')}</h1>
       {tickets.count === 0 && (
         <p className="muted">
-          You have no tickets yet. <Link to="/events">Find an event</Link>.
+          {rich('tickets.none', { link: <Link to="/events">{t('common.findEvent')}</Link> })}
         </p>
       )}
       {upcoming.map((group) => (
@@ -78,27 +82,28 @@ export function TicketsPage() {
       ))}
       {past.length > 0 && (
         <>
-          <h2 className="past-heading">Past events</h2>
+          <h2 className="past-heading">{t('tickets.past')}</h2>
           {past.map((group) => (
             <EventTickets key={group.eventId} group={group} past />
           ))}
         </>
       )}
       <p className="muted small">
-        Looking for a receipt? <Link to="/orders">See your orders</Link>.
+        {rich('tickets.receipt', { link: <Link to="/orders">{t('tickets.seeOrders')}</Link> })}
       </p>
     </>
   );
 }
 
 function EventTickets({ group, past = false }: { group: EventGroup; past?: boolean }) {
+  const { intlLocale } = useT();
   return (
     <section className={`card${past ? ' is-past' : ''}`} aria-labelledby={`event-${group.eventId}`}>
       <h2 id={`event-${group.eventId}`}>
         <Link to={`/events/${group.eventId}`}>{group.event.title}</Link>
       </h2>
       <p className="muted">
-        {formatInZone(group.event.startsAt, group.event.timezone)} · {group.event.venue}
+        {formatInZone(group.event.startsAt, group.event.timezone, intlLocale)} · {group.event.venue}
       </p>
       <ul className="ticket-list">
         {group.tickets.map((ticket) => (

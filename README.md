@@ -62,57 +62,68 @@ docker compose --profile full up --build   # web on http://localhost:8080, API o
 
 All routes are under `/api/v1`. Authentication uses httpOnly cookies: a short-lived access token (`gp_access`, 15 min) and a rotating refresh token (`gp_refresh`, 7 days, sent only to `/api/v1/auth`). Errors always have the shape `{ "error": { "code", "message", "details?", "requestId" } }`.
 
-| Method | Path                                                | Who                    | What                                                                              |
-| ------ | --------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| POST   | `/auth/register`                                    | anyone                 | Create an account, sign in, and email a verification link                         |
-| POST   | `/auth/login`                                       | anyone                 | Sign in                                                                           |
-| POST   | `/auth/refresh`                                     | signed in              | Rotate the refresh token, issue a new access token                                |
-| POST   | `/auth/logout`                                      | anyone                 | End this session                                                                  |
-| GET    | `/auth/me`                                          | signed in              | Current user and their org memberships                                            |
-| POST   | `/auth/password/forgot`                             | anyone                 | Email a reset link (same answer whether or not the account exists)                |
-| POST   | `/auth/password/reset`                              | anyone                 | New password from a reset link; signs out every device, signs this one in         |
-| POST   | `/auth/password/change`                             | signed in              | Needs the current password; signs out other devices                               |
-| POST   | `/auth/email/verify`                                | anyone                 | Confirm the email from a verification link                                        |
-| POST   | `/auth/email/verify/resend`                         | signed in              | Send the verification link again                                                  |
-| POST   | `/auth/email/change`                                | signed in              | Needs the password; emails a confirmation link to the new address                 |
-| POST   | `/auth/email/change/confirm`                        | anyone                 | Switch to the new address from that link                                          |
-| POST   | `/auth/logout-everywhere`                           | signed in              | End every session on every device                                                 |
-| POST   | `/orgs`                                             | verified               | Create an org (you become its owner)                                              |
-| GET    | `/orgs/:orgId`                                      | staff+                 | Org details and your role                                                         |
-| PATCH  | `/orgs/:orgId`                                      | admin+                 | Rename the org                                                                    |
-| GET    | `/orgs/:orgId/members`                              | admin+                 | List members                                                                      |
-| POST   | `/orgs/:orgId/members`                              | admin+                 | Add an existing user by email                                                     |
-| PATCH  | `/orgs/:orgId/members/:userId`                      | admin+                 | Change a role (only owners manage owners)                                         |
-| DELETE | `/orgs/:orgId/members/:userId`                      | staff+ (self) / admin+ | Leave, or remove a member                                                         |
-| GET    | `/orgs/:orgId/venues`                               | staff+                 | List venues with capacity summaries                                               |
-| POST   | `/orgs/:orgId/venues`                               | admin+                 | Create a venue (optionally with a seat map)                                       |
-| GET    | `/orgs/:orgId/venues/:venueId`                      | staff+                 | Venue with its full seat map                                                      |
-| PATCH  | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Update name, address or time zone                                                 |
-| PUT    | `/orgs/:orgId/venues/:venueId/seat-map`             | admin+                 | Replace the seat map; send `expectedVersion`, 409 if someone saved first          |
-| DELETE | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Delete a venue (refused while it has events)                                      |
-| GET    | `/orgs/:orgId/events?status=`                       | staff+                 | List the org's events                                                             |
-| POST   | `/orgs/:orgId/events`                               | admin+                 | Create a draft (copies the venue's seat map)                                      |
-| GET    | `/orgs/:orgId/events/:eventId`                      | staff+                 | Event with tiers, seat map and `publishIssues`                                    |
-| PATCH  | `/orgs/:orgId/events/:eventId`                      | admin+                 | Edit; tiers and currency lock once published                                      |
-| POST   | `/orgs/:orgId/events/:eventId/sync-seat-map`        | admin+                 | Re-copy the venue's seat map into a draft                                         |
-| POST   | `/orgs/:orgId/events/:eventId/publish`              | admin+                 | Publish (422 with the reasons if not ready)                                       |
-| POST   | `/orgs/:orgId/events/:eventId/cancel`               | admin+                 | Cancel a published event (`reason` required)                                      |
-| DELETE | `/orgs/:orgId/events/:eventId`                      | admin+                 | Delete a draft                                                                    |
-| GET    | `/events?q=&category=&city=&from=&to=&page=&limit=` | anyone                 | Public catalog of upcoming published events                                       |
-| GET    | `/events/:eventId`                                  | anyone                 | Public event page (published or cancelled)                                        |
-| GET    | `/events/:eventId/seats`                            | anyone                 | Live seat state: held and sold seats, standing places left                        |
-| GET    | `/events/:eventId/hold`                             | signed in              | Your held seats, priced, with `expiresAt`                                         |
-| POST   | `/events/:eventId/hold/seats`                       | signed in              | Hold seats, all or nothing (`SEATS_UNAVAILABLE`, `HOLD_LIMIT`, `NOT_ON_SALE`)     |
-| POST   | `/events/:eventId/hold/seats/release`               | signed in              | Release some of your seats                                                        |
-| PUT    | `/events/:eventId/hold/standing/:sectionId`         | signed in              | Set how many standing tickets you hold                                            |
-| DELETE | `/events/:eventId/hold`                             | signed in              | Release everything you hold                                                       |
-| POST   | `/events/:eventId/checkout`                         | verified               | Turn your hold into an order awaiting payment (`Idempotency-Key` header required) |
-| GET    | `/orders`                                           | signed in              | Your orders                                                                       |
-| GET    | `/orders/:orderId`                                  | signed in              | One order; while pending, also checks the payment with the provider               |
-| POST   | `/orders/:orderId/cancel`                           | signed in              | Abandon an unpaid order                                                           |
-| POST   | `/orders/:orderId/simulate`                         | signed in              | Simulated payments only: `{ "outcome": "succeed" \| "decline" }`                  |
-| GET    | `/payments/config`                                  | anyone                 | Which payment provider the browser should load                                    |
-| POST   | `/payments/webhook`                                 | Stripe                 | Signed Stripe webhooks (`payment_intent.succeeded` / `payment_failed`)            |
+| Method | Path                                                | Who                    | What                                                                                        |
+| ------ | --------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------- |
+| POST   | `/auth/register`                                    | anyone                 | Create an account, sign in, and email a verification link                                   |
+| POST   | `/auth/login`                                       | anyone                 | Sign in (with two-step sign-in on: `{ twoFactorRequired, challenge }`, no session yet)      |
+| POST   | `/auth/login/two-factor`                            | anyone                 | `{ challenge, code }`: an app code or a recovery code finishes signing in                   |
+| POST   | `/auth/refresh`                                     | signed in              | Rotate the refresh token, issue a new access token                                          |
+| POST   | `/auth/logout`                                      | anyone                 | End this session                                                                            |
+| GET    | `/auth/me`                                          | signed in              | Current user and their org memberships                                                      |
+| POST   | `/auth/password/forgot`                             | anyone                 | Email a reset link (same answer whether or not the account exists)                          |
+| POST   | `/auth/password/reset`                              | anyone                 | New password from a reset link; signs out every device, signs this one in                   |
+| POST   | `/auth/password/change`                             | signed in              | Needs the current password; signs out other devices                                         |
+| POST   | `/auth/email/verify`                                | anyone                 | Confirm the email from a verification link                                                  |
+| POST   | `/auth/email/verify/resend`                         | signed in              | Send the verification link again                                                            |
+| POST   | `/auth/email/change`                                | signed in              | Needs the password; emails a confirmation link to the new address                           |
+| POST   | `/auth/email/change/confirm`                        | anyone                 | Switch to the new address from that link                                                    |
+| POST   | `/auth/logout-everywhere`                           | signed in              | End every session on every device                                                           |
+| PATCH  | `/auth/me`                                          | signed in              | Save the web app's language (`{ locale: "en" \| "si" \| "ta" \| null }`)                    |
+| GET    | `/auth/two-factor`                                  | signed in              | Two-step sign-in on or off, recovery codes left                                             |
+| POST   | `/auth/two-factor/setup`                            | signed in              | Needs the password; a new authenticator key with its QR code                                |
+| POST   | `/auth/two-factor/enable`                           | signed in              | The first code from the app turns it on; returns 10 recovery codes, signs out other devices |
+| POST   | `/auth/two-factor/disable`                          | signed in              | Needs the password and a code                                                               |
+| POST   | `/auth/two-factor/recovery-codes`                   | signed in              | Needs the password and a code; new codes replace the old                                    |
+| GET    | `/auth/account/export`                              | signed in              | Everything held about the account, as a JSON download                                       |
+| GET    | `/auth/account/deletion`                            | signed in              | What blocks deleting the account, and upcoming tickets that would be lost                   |
+| POST   | `/auth/account/delete`                              | signed in              | Needs the password (and a code with two-step sign-in on); deletes the account               |
+| POST   | `/orgs`                                             | verified               | Create an org (you become its owner)                                                        |
+| GET    | `/orgs/:orgId`                                      | staff+                 | Org details and your role                                                                   |
+| PATCH  | `/orgs/:orgId`                                      | admin+                 | Rename the org; owners also set `requireTwoFactor`                                          |
+| GET    | `/orgs/:orgId/audit?action=&before=&limit=`         | admin+                 | The audit log, newest first                                                                 |
+| GET    | `/orgs/:orgId/members`                              | admin+                 | List members                                                                                |
+| POST   | `/orgs/:orgId/members`                              | admin+                 | Add an existing user by email                                                               |
+| PATCH  | `/orgs/:orgId/members/:userId`                      | admin+                 | Change a role (only owners manage owners)                                                   |
+| DELETE | `/orgs/:orgId/members/:userId`                      | staff+ (self) / admin+ | Leave, or remove a member                                                                   |
+| GET    | `/orgs/:orgId/venues`                               | staff+                 | List venues with capacity summaries                                                         |
+| POST   | `/orgs/:orgId/venues`                               | admin+                 | Create a venue (optionally with a seat map)                                                 |
+| GET    | `/orgs/:orgId/venues/:venueId`                      | staff+                 | Venue with its full seat map                                                                |
+| PATCH  | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Update name, address or time zone                                                           |
+| PUT    | `/orgs/:orgId/venues/:venueId/seat-map`             | admin+                 | Replace the seat map; send `expectedVersion`, 409 if someone saved first                    |
+| DELETE | `/orgs/:orgId/venues/:venueId`                      | admin+                 | Delete a venue (refused while it has events)                                                |
+| GET    | `/orgs/:orgId/events?status=`                       | staff+                 | List the org's events                                                                       |
+| POST   | `/orgs/:orgId/events`                               | admin+                 | Create a draft (copies the venue's seat map)                                                |
+| GET    | `/orgs/:orgId/events/:eventId`                      | staff+                 | Event with tiers, seat map and `publishIssues`                                              |
+| PATCH  | `/orgs/:orgId/events/:eventId`                      | admin+                 | Edit; tiers and currency lock once published                                                |
+| POST   | `/orgs/:orgId/events/:eventId/sync-seat-map`        | admin+                 | Re-copy the venue's seat map into a draft                                                   |
+| POST   | `/orgs/:orgId/events/:eventId/publish`              | admin+                 | Publish (422 with the reasons if not ready)                                                 |
+| POST   | `/orgs/:orgId/events/:eventId/cancel`               | admin+                 | Cancel a published event (`reason` required)                                                |
+| DELETE | `/orgs/:orgId/events/:eventId`                      | admin+                 | Delete a draft                                                                              |
+| GET    | `/events?q=&category=&city=&from=&to=&page=&limit=` | anyone                 | Public catalog of upcoming published events                                                 |
+| GET    | `/events/:eventId`                                  | anyone                 | Public event page (published or cancelled)                                                  |
+| GET    | `/events/:eventId/seats`                            | anyone                 | Live seat state: held and sold seats, standing places left                                  |
+| GET    | `/events/:eventId/hold`                             | signed in              | Your held seats, priced, with `expiresAt`                                                   |
+| POST   | `/events/:eventId/hold/seats`                       | signed in              | Hold seats, all or nothing (`SEATS_UNAVAILABLE`, `HOLD_LIMIT`, `NOT_ON_SALE`)               |
+| POST   | `/events/:eventId/hold/seats/release`               | signed in              | Release some of your seats                                                                  |
+| PUT    | `/events/:eventId/hold/standing/:sectionId`         | signed in              | Set how many standing tickets you hold                                                      |
+| DELETE | `/events/:eventId/hold`                             | signed in              | Release everything you hold                                                                 |
+| POST   | `/events/:eventId/checkout`                         | verified               | Turn your hold into an order awaiting payment (`Idempotency-Key` header required)           |
+| GET    | `/orders`                                           | signed in              | Your orders                                                                                 |
+| GET    | `/orders/:orderId`                                  | signed in              | One order; while pending, also checks the payment with the provider                         |
+| POST   | `/orders/:orderId/cancel`                           | signed in              | Abandon an unpaid order                                                                     |
+| POST   | `/orders/:orderId/simulate`                         | signed in              | Simulated payments only: `{ "outcome": "succeed" \| "decline" }`                            |
+| GET    | `/payments/config`                                  | anyone                 | Which payment provider the browser should load                                              |
+| POST   | `/payments/webhook`                                 | Stripe                 | Signed Stripe webhooks (`payment_intent.succeeded` / `payment_failed`)                      |
 
 Health checks (outside `/api/v1`):
 
@@ -130,6 +141,19 @@ Health checks (outside `/api/v1`):
 - Signing out (anywhere) revokes refresh tokens at once. An access token already issued keeps working until it expires, at most 15 minutes.
 
 Locally every email lands in Mailpit: http://localhost:8025.
+
+### Two-step sign-in, audit log, your data and languages
+
+- **Two-step sign-in** (`/account`). Any account can add an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…): turning it on needs the password, then the first 6-digit code from the app, which proves the app holds the key. Signing in then takes the password and a code. The password alone only earns a challenge that lasts 5 minutes and allows 5 tries; the code turns it into a session.
+  - Each code works once (the last accepted 30-second step is stored), and one step of clock drift either way is allowed.
+  - **Recovery codes:** 10 single-use codes, shown once, stored only as hashes. Using one emails a notice with how many are left. New codes need the password and a code.
+  - Turning it on signs out every other device. A password-reset link never gets past the second step: it sets the password, then they sign in with it and a code.
+  - The authenticator key is stored encrypted (AES-256-GCM) with `DATA_ENCRYPTION_KEY`. Without that setting, a key is derived from `JWT_ACCESS_SECRET`, so rotating that secret would make every stored key unreadable (only recovery codes would still work). Set `DATA_ENCRYPTION_KEY` in production and keep it stable.
+- **Requiring it in an organization.** An owner who uses two-step sign-in can require it for every owner and admin (Security, on the organization page). Until they turn it on, those people can only do what staff can (such as check-in): routes that need more answer `403 TWO_FACTOR_REQUIRED`, and the page tells them why. The member list shows who has it on. Staff are not affected.
+- **Audit log** (`/orgs/:orgId/audit`, admins and owners). Records refunds (amount, tickets, reason), event cancellations, members added or removed, role changes, people leaving, renames and the two-step rule: who did it, when, and from which address. Entries can't be edited or deleted through the API. People are stored by id and named when the log is read, so a deleted account shows as "Deleted user" everywhere. Refunds that run on their own after a cancellation aren't separate entries: the cancellation is.
+- **Your data.** "Download your data" on the account page returns everything held about the account as JSON: profile, memberships, orders, tickets, transfers and sign-in sessions. Secrets (password hash, two-step key, recovery codes, payment internals) are never included.
+- **Deleting an account** needs the password, and a code when two-step sign-in is on. It removes the name, email, password, two-step keys, sessions, links and memberships, takes the name off their tickets, and cancels tickets they were sending. Orders stay, because organizers must keep sales records for tax; an order holds no personal details, only the id of an account that now has none. The email address becomes free to sign up again. It is refused while they are the only owner of an organization (make someone else an owner first), and the page warns about tickets for upcoming events.
+- **Languages.** The web app is in English, Sinhala (සිංහල) and Tamil (தமிழ்), picked from the header. A choice is remembered in the browser and, when signed in, saved to the account so it follows them to other devices; otherwise the browser's language decides. Dates, numbers and prices follow the language. Translated: sign-in and account pages, event browsing, tickets and orders. Still in English: checkout and payment, organizer tools, and emails. Messages live in [apps/web/src/i18n](apps/web/src/i18n); a test checks every language has every message with the same placeholders. The Sinhala and Tamil text should be reviewed by a native speaker before launch.
 
 ### Roles and tenancy
 
@@ -376,26 +400,29 @@ Each organization connects a payout account (Organization → **Payouts**), and 
 
 Limits are counted in Redis (a sliding window per key), so they hold across every API instance. A refused request gets `429` with a `Retry-After` header and a message saying how long to wait. If Redis is unreachable the limiter lets requests through rather than taking the API down with it.
 
-| Rule                              | Limit                           | Counted per                                                             |
-| --------------------------------- | ------------------------------- | ----------------------------------------------------------------------- |
-| Any API request                   | 1200 / minute                   | IP address                                                              |
-| Sign in                           | 30 / 15 min                     | IP address                                                              |
-| Sign in                           | 10 / 15 min                     | account (email), so one account can't be guessed at from many addresses |
-| Register                          | 10 / hour                       | IP address                                                              |
-| Token refresh                     | 120 / 15 min                    | IP address                                                              |
-| Event catalog                     | 300 / minute                    | IP address                                                              |
-| Seat holds                        | 120 / minute                    | user                                                                    |
-| Checkout                          | 20 / minute                     | user                                                                    |
-| Payments                          | 30 / minute                     | user                                                                    |
-| Check-in scans                    | 600 / minute                    | user                                                                    |
-| Password reset requests           | 10 / hour; 3 / hour per account | IP address; account (email)                                             |
-| Reset, verify and confirm links   | 30 / 15 min                     | IP address                                                              |
-| Resend verification email         | 5 / hour                        | user                                                                    |
-| Password and email changes        | 10 / 15 min                     | user                                                                    |
-| Payout set-up and dashboard links | 20 / 15 min                     | user                                                                    |
-| Price quotes (promo code checks)  | 60 / 15 min                     | user                                                                    |
-| Ticket transfers                  | 10 / hour                       | user                                                                    |
-| Offline sync                      | 600 / minute                    | user                                                                    |
+| Rule                                | Limit                               | Counted per                                                             |
+| ----------------------------------- | ----------------------------------- | ----------------------------------------------------------------------- |
+| Any API request                     | 1200 / minute                       | IP address                                                              |
+| Sign in                             | 30 / 15 min                         | IP address                                                              |
+| Sign in                             | 10 / 15 min                         | account (email), so one account can't be guessed at from many addresses |
+| Register                            | 10 / hour                           | IP address                                                              |
+| Token refresh                       | 120 / 15 min                        | IP address                                                              |
+| Event catalog                       | 300 / minute                        | IP address                                                              |
+| Seat holds                          | 120 / minute                        | user                                                                    |
+| Checkout                            | 20 / minute                         | user                                                                    |
+| Payments                            | 30 / minute                         | user                                                                    |
+| Check-in scans                      | 600 / minute                        | user                                                                    |
+| Password reset requests             | 10 / hour; 3 / hour per account     | IP address; account (email)                                             |
+| Reset, verify and confirm links     | 30 / 15 min                         | IP address                                                              |
+| Resend verification email           | 5 / hour                            | user                                                                    |
+| Password and email changes          | 10 / 15 min                         | user                                                                    |
+| Payout set-up and dashboard links   | 20 / 15 min                         | user                                                                    |
+| Price quotes (promo code checks)    | 60 / 15 min                         | user                                                                    |
+| Ticket transfers                    | 10 / hour                           | user                                                                    |
+| Offline sync                        | 600 / minute                        | user                                                                    |
+| Two-step sign-in codes              | 30 / 15 min (and 5 per sign-in)     | IP address (and sign-in attempt)                                        |
+| Two-step settings, account deletion | 10 / 15 min (with password changes) | user                                                                    |
+| Data downloads                      | 5 / hour                            | user                                                                    |
 
 Set `RATE_LIMITS=false` to turn them off (load tests do, since they register thousands of buyers from one address). Behind a reverse proxy the client address comes from `X-Forwarded-For`: `TRUST_PROXY` is the number of proxies in front of the API (`1` for the bundled nginx). Set it too high and clients can fake their address to dodge the limits.
 
@@ -438,7 +465,7 @@ npm run test:e2e                   # against http://localhost:8180 (E2E_BASE_URL
 docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full down -v
 ```
 
-The suite signs up 7 accounts per run, and sign-up is rate-limited to 10 an hour per address, so against the same stack only one run fits in an hour. To rerun more often, restart the stack (`down -v`, then `up`) or start it with `RATE_LIMITS=false`.
+The suite signs up 8 accounts per run, and sign-up is rate-limited to 10 an hour per address, so against the same stack only one run fits in an hour. To rerun more often, restart the stack (`down -v`, then `up`) or start it with `RATE_LIMITS=false`.
 
 **Load test** ([load/booking.js](load/booking.js), k6): 150 buyers at once, most wanting the same front rows, each registering, holding seats (or standing places), checking out and paying. It fails if p95 latency exceeds 300 ms for holds or 800 ms for checkout and payment, if more than 1% of requests error, or if any seat is sold twice, any area oversold, or the report disagrees with the attendee list. Run it against the isolated stack with rate limits and email verification off (its buyers can't open emails):
 

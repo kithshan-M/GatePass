@@ -10,8 +10,10 @@ const MINUTE = 60_000;
  *   - registration: per address (account spam)
  *   - holds and checkout: per user (seat squatting, payment-intent spam)
  *   - account emails: per address and per account (inbox flooding)
- *   - password and email changes: per user (they check the password, so a
- *     stolen session must not become a way to guess it)
+ *   - password and email changes, two-step settings, account deletion: per
+ *     user (they check the password, so a stolen session must not become a
+ *     way to guess it)
+ *   - two-step sign-in codes: per address, on top of 5 tries per sign-in
  */
 export const RULES = {
   global: { name: 'global-ip', limit: 1200, windowMs: MINUTE, key: byIp },
@@ -34,6 +36,10 @@ export const RULES = {
   quote: { name: 'quote-user', limit: 60, windowMs: 15 * MINUTE, key: byUser },
   // Each sends an email to an address the sender chooses.
   transfers: { name: 'transfers-user', limit: 10, windowMs: 60 * MINUTE, key: byUser },
+  // Each challenge also allows only 5 codes; this caps guessing across many challenges.
+  twoFactorIp: { name: 'two-factor-ip', limit: 30, windowMs: 15 * MINUTE, key: byIp },
+  // A full copy of someone's data: cheap to ask for, costly to build.
+  dataExport: { name: 'data-export-user', limit: 5, windowMs: 60 * MINUTE, key: byUser },
 } satisfies Record<string, RateLimitRule>;
 
 /**
@@ -58,7 +64,21 @@ export function applyRateLimits(
     limit(RULES.accountLinks),
   );
   api.post('/auth/email/verify/resend', limit(RULES.verifyResend));
-  api.post(['/auth/password/change', '/auth/email/change'], limit(RULES.accountChange));
+  api.post('/auth/login/two-factor', limit(RULES.twoFactorIp));
+  // All of these check the password (and most a code too).
+  api.post(
+    [
+      '/auth/password/change',
+      '/auth/email/change',
+      '/auth/two-factor/setup',
+      '/auth/two-factor/enable',
+      '/auth/two-factor/disable',
+      '/auth/two-factor/recovery-codes',
+      '/auth/account/delete',
+    ],
+    limit(RULES.accountChange),
+  );
+  api.get('/auth/account/export', limit(RULES.dataExport));
   // Each one calls Stripe.
   api.post(
     ['/orgs/:orgId/payouts/onboarding', '/orgs/:orgId/payouts/dashboard'],

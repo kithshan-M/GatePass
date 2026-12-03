@@ -15,6 +15,7 @@ export function OrgNav({ orgId, orgName, role }: { orgId: string; orgName: strin
           <NavLink to={`/orgs/${orgId}/reports`}>Reports</NavLink>
           <NavLink to={`/orgs/${orgId}/promo-codes`}>Promo codes</NavLink>
           <NavLink to={`/orgs/${orgId}/payouts`}>Payouts</NavLink>
+          <NavLink to={`/orgs/${orgId}/audit`}>Audit log</NavLink>
         </>
       )}
     </nav>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, api } from '../api/client';
 import { ROLES, type Member, type Org, type Role } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -9,15 +9,20 @@ import { useFormError } from '../components/useFormError';
 
 const isManager = (role: Role) => role === 'owner' || role === 'admin';
 
-type OrgData = { org: Org; role: Role; members: Member[] } | { error: string };
+type OrgData =
+  { org: Org; role: Role; restrictedFrom?: Role; members: Member[] } | { error: string };
 
 async function fetchOrgData(orgId: string): Promise<OrgData> {
   try {
-    const { org, role } = await api<{ org: Org; role: Role }>(`/orgs/${orgId}`);
+    const { org, role, restrictedFrom } = await api<{
+      org: Org;
+      role: Role;
+      restrictedFrom?: Role;
+    }>(`/orgs/${orgId}`);
     const members = isManager(role)
       ? (await api<{ members: Member[] }>(`/orgs/${orgId}/members`)).members
       : [];
-    return { org, role, members };
+    return { org, role, restrictedFrom, members };
   } catch (err) {
     return { error: err instanceof ApiError ? err.message : 'Could not load this organization.' };
   }
@@ -31,6 +36,7 @@ export function OrgPage() {
 
   const [org, setOrg] = useState<Org | null>(null);
   const [role, setRole] = useState<Role | null>(null);
+  const [restrictedFrom, setRestrictedFrom] = useState<Role | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -43,6 +49,7 @@ export function OrgPage() {
     setLoadError(null);
     setOrg(result.org);
     setRole(result.role);
+    setRestrictedFrom(result.restrictedFrom ?? null);
     setMembers(result.members);
   }, []);
 
@@ -115,6 +122,20 @@ export function OrgPage() {
         </p>
       )}
 
+      {restrictedFrom && (
+        <div className="notice" role="status">
+          <p>
+            <strong>{org.name} requires two-step sign-in for owners and admins.</strong> Until you
+            turn it on, you can only do what staff can (such as checking people in).
+          </p>
+          <p>
+            <Link to="/account" className="button button--small">
+              Turn on two-step sign-in
+            </Link>
+          </p>
+        </div>
+      )}
+
       {isManager(role) ? (
         <>
           <RenameOrg
@@ -133,6 +154,7 @@ export function OrgPage() {
                   <th scope="col">Name</th>
                   <th scope="col">Email</th>
                   <th scope="col">Role</th>
+                  <th scope="col">Two-step sign-in</th>
                   <th scope="col">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -169,6 +191,17 @@ export function OrgPage() {
                         ))}
                       </select>
                     </td>
+                    <td>
+                      {member.twoFactor ? (
+                        <span className="badge badge--ok">On</span>
+                      ) : (
+                        <span
+                          className={`badge${org.requireTwoFactor && member.role !== 'staff' ? ' badge--warn' : ''}`}
+                        >
+                          Off
+                        </span>
+                      )}
+                    </td>
                     <td className="actions">
                       {canRemove(member) && (
                         <button
@@ -194,11 +227,79 @@ export function OrgPage() {
             </table>
             <AddMember orgId={orgId} actorRole={role} onAdded={load} />
           </section>
+
+          {role === 'owner' && (
+            <TwoFactorRule
+              org={org}
+              ownerHasTwoFactor={Boolean(me.twoFactorEnabled)}
+              onSaved={(updated) => setOrg(updated)}
+            />
+          )}
         </>
-      ) : (
+      ) : restrictedFrom ? null : (
         <p className="muted">You are staff here. Event check-in tools will appear on this page.</p>
       )}
     </>
+  );
+}
+
+/** Owners only: require two-step sign-in from every owner and admin. */
+function TwoFactorRule({
+  org,
+  ownerHasTwoFactor,
+  onSaved,
+}: {
+  org: Org;
+  ownerHasTwoFactor: boolean;
+  onSaved: (org: Org) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const formError = useFormError();
+  const on = Boolean(org.requireTwoFactor);
+
+  async function toggle(next: boolean) {
+    setSaving(true);
+    formError.clear();
+    try {
+      const res = await api<{ org: Org }>(`/orgs/${org.id}`, {
+        method: 'PATCH',
+        body: { requireTwoFactor: next },
+      });
+      onSaved(res.org);
+    } catch (err) {
+      formError.setError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="security-heading">
+      <h2 id="security-heading">Security</h2>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={saving || (!on && !ownerHasTwoFactor)}
+          onChange={(e) => void toggle(e.target.checked)}
+        />{' '}
+        Require two-step sign-in for owners and admins
+      </label>
+      <p className="hint">
+        Owners and admins without it can only do what staff can until they turn it on. Staff are not
+        affected.
+      </p>
+      {!on && !ownerHasTwoFactor && (
+        <p className="muted small">
+          <Link to="/account">Turn on two-step sign-in for your own account</Link> first.
+        </p>
+      )}
+      {(formError.message || formError.field('requireTwoFactor')) && (
+        <p className="alert" role="alert">
+          {formError.message ?? formError.field('requireTwoFactor')}
+        </p>
+      )}
+    </section>
   );
 }
 

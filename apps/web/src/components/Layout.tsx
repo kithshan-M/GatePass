@@ -1,9 +1,11 @@
 import { Link, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { LanguagePicker, useT } from '../i18n';
 import { VerifyEmailBanner } from './VerifyEmailBanner';
 
 export function Layout() {
   const { state, logout } = useAuth();
+  const { t } = useT();
   const navigate = useNavigate();
 
   return (
@@ -13,15 +15,15 @@ export function Layout() {
           GatePass
         </Link>
         <nav>
-          <Link to="/events">Events</Link>
+          <Link to="/events">{t('nav.events')}</Link>
           {state.status === 'authenticated' ? (
             <>
-              <Link to="/tickets">My tickets</Link>
-              <Link to="/orgs">Organizations</Link>
+              <Link to="/tickets">{t('nav.myTickets')}</Link>
+              <Link to="/orgs">{t('nav.orgs')}</Link>
               <Link
                 to="/account"
                 className="muted"
-                aria-label={`Your account (${state.user.name})`}
+                aria-label={t('nav.account', { name: state.user.name })}
               >
                 {state.user.name}
               </Link>
@@ -33,17 +35,18 @@ export function Layout() {
                   navigate('/login');
                 }}
               >
-                Sign out
+                {t('nav.signOut')}
               </button>
             </>
           ) : state.status === 'anonymous' ? (
             <>
-              <Link to="/login">Sign in</Link>
+              <Link to="/login">{t('nav.signIn')}</Link>
               <Link to="/register" className="button button--small">
-                Create account
+                {t('nav.createAccount')}
               </Link>
             </>
           ) : null}
+          <LanguagePicker />
         </nav>
       </header>
       <main className="shell">

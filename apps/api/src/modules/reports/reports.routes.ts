@@ -4,6 +4,7 @@ import { objectId } from '../../lib/validation.js';
 import { requireOrgRole } from '../../middleware/requireOrgRole.js';
 import { ORDER_STATUSES } from '../orders/order.model.js';
 import type { OrdersService } from '../orders/orders.service.js';
+import { auditContext, type AuditLog } from '../audit/audit.service.js';
 import type { ReportsService } from './reports.service.js';
 
 const eventParams = z.object({ orgId: objectId, eventId: objectId });
@@ -30,7 +31,11 @@ const refundBody = z.object({
  *   GET  /:orgId/orders/:orderId                    one order with its tickets and each one's refundable amount
  *   POST /:orgId/orders/:orderId/refund             refund some tickets ({ ticketIds }) or the rest of the order
  */
-export function reportsRouter(reports: ReportsService, orders: OrdersService): Router {
+export function reportsRouter(
+  reports: ReportsService,
+  orders: OrdersService,
+  audit: AuditLog,
+): Router {
   const router = Router();
   const admin = requireOrgRole('admin');
 
@@ -66,7 +71,24 @@ export function reportsRouter(reports: ReportsService, orders: OrdersService): R
   router.post('/:orgId/orders/:orderId/refund', admin, async (req, res) => {
     const { orderId } = orderParams.parse(req.params);
     const { reason, ticketIds } = refundBody.parse(req.body);
-    res.json({ order: await orders.refund(req.tenant!.orgId, orderId, reason, { ticketIds }) });
+    const order = await orders.refund(req.tenant!.orgId, orderId, reason, {
+      ticketIds,
+      // Only when money actually moved: a repeated request records nothing.
+      onRefunded: (refund) =>
+        audit.record({
+          ...auditContext(req),
+          action: 'order.refunded',
+          target: { type: 'order', id: orderId, label: refund.reference },
+          details: {
+            amount: refund.amount,
+            currency: refund.currency,
+            tickets: refund.tickets,
+            whole: refund.full,
+            reason,
+          },
+        }),
+    });
+    res.json({ order });
   });
 
   return router;

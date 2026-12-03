@@ -5,12 +5,15 @@ import { useAuth } from '../auth/AuthContext';
 import { useLinkToken } from '../auth/linkToken';
 import { Field } from '../components/Field';
 import { useFormError } from '../components/useFormError';
+import { useT } from '../i18n';
 
 export function ResetPasswordPage() {
   const token = useLinkToken();
   const { reload } = useAuth();
+  const { t } = useT();
   const [password, setPassword] = useState('');
-  const [done, setDone] = useState(false);
+  /** Done; `signedIn` is false when two-step sign-in means they sign in with a code. */
+  const [done, setDone] = useState<{ signedIn: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const formError = useFormError();
   const [linkInvalid, setLinkInvalid] = useState(false);
@@ -20,10 +23,13 @@ export function ResetPasswordPage() {
     setSubmitting(true);
     formError.clear();
     try {
-      await api('/auth/password/reset', { method: 'POST', body: { token, password } });
-      // The API signed this browser in with the new password.
-      await reload();
-      setDone(true);
+      const res = await api<{ twoFactorRequired?: boolean }>('/auth/password/reset', {
+        method: 'POST',
+        body: { token, password },
+      });
+      // Without two-step sign-in, the API signed this browser in with the new password.
+      if (!res.twoFactorRequired) await reload();
+      setDone({ signedIn: !res.twoFactorRequired });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'INVALID_LINK') setLinkInvalid(true);
       else formError.setError(err);
@@ -35,14 +41,13 @@ export function ResetPasswordPage() {
   if (!token || linkInvalid) {
     return (
       <section className="card narrow">
-        <h1>This link doesn&apos;t work</h1>
+        <h1>{t('reset.invalidTitle')}</h1>
         <p role="alert" className="alert">
-          This reset link is invalid or has expired. Links work once, for 1 hour, and only the
-          newest one you asked for.
+          {t('reset.invalid')}
         </p>
         <p>
           <Link to="/forgot-password" className="button">
-            Send a new link
+            {t('reset.newLink')}
           </Link>
         </p>
       </section>
@@ -52,14 +57,20 @@ export function ResetPasswordPage() {
   if (done) {
     return (
       <section className="card narrow">
-        <h1>Password changed</h1>
+        <h1>{t('reset.doneTitle')}</h1>
         <p role="status" className="success-panel">
-          Your new password is set and you&apos;re signed in. Every other device was signed out.
+          {done.signedIn ? t('reset.done') : t('reset.doneTwoFactor')}
         </p>
         <p>
-          <Link to="/events" className="button">
-            Browse events
-          </Link>
+          {done.signedIn ? (
+            <Link to="/events" className="button">
+              {t('common.browseEvents')}
+            </Link>
+          ) : (
+            <Link to="/login" className="button">
+              {t('common.signIn')}
+            </Link>
+          )}
         </p>
       </section>
     );
@@ -67,7 +78,7 @@ export function ResetPasswordPage() {
 
   return (
     <section className="card narrow">
-      <h1>Choose a new password</h1>
+      <h1>{t('reset.title')}</h1>
       <form onSubmit={onSubmit} noValidate>
         {formError.message && (
           <p className="alert" role="alert">
@@ -75,7 +86,7 @@ export function ResetPasswordPage() {
           </p>
         )}
         <Field
-          label="New password"
+          label={t('reset.label')}
           type="password"
           autoComplete="new-password"
           required
@@ -84,9 +95,9 @@ export function ResetPasswordPage() {
           onChange={(e) => setPassword(e.target.value)}
           error={formError.field('password')}
         />
-        <p className="hint">At least 10 characters. A few unrelated words work well.</p>
+        <p className="hint">{t('reset.hint')}</p>
         <button type="submit" className="button" disabled={submitting}>
-          {submitting ? 'Saving…' : 'Set new password'}
+          {submitting ? t('common.saving') : t('reset.submit')}
         </button>
       </form>
     </section>

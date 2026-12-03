@@ -1827,3 +1827,81 @@ textarea:disabled {
   gap: 0.5rem;
   margin: 0.75rem 0;
 }
+
+/* --- Phase 14: languages, two-step sign-in, personal data, audit log --------------- */
+
+.language-picker {
+  font: inherit;
+  font-size: 0.875rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+/* Sinhala and Tamil scripts need more line height than Latin to stay legible. */
+:lang(si),
+:lang(ta) {
+  line-height: 1.7;
+}
+
+.two-factor-setup {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+
+.two-factor-qr {
+  width: 200px;
+  height: 200px;
+  padding: 8px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.secret-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.recovery-codes {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.recovery-codes h3 {
+  margin: 0;
+}
+
+.code-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 1rem 1rem 1rem 2.5rem;
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1rem;
+}
+
+.danger-zone {
+  border-color: var(--danger);
+}
+
+.danger-zone h2 {
+  color: var(--danger);
+}
+
+.audit-filter {
+  max-width: 18rem;
+}
+
+.audit-table td {
+  vertical-align: top;
+}

@@ -439,7 +439,18 @@ export class OrdersService {
     orgId: string,
     orderId: string,
     reason: string,
-    opts: { allowUsedTickets?: boolean; ticketIds?: string[] } = {},
+    opts: {
+      allowUsedTickets?: boolean;
+      ticketIds?: string[];
+      /** Called once the refund is made (not when the request changed nothing). */
+      onRefunded?: (refund: {
+        reference: string;
+        amount: number;
+        currency: string;
+        tickets: number;
+        full: boolean;
+      }) => Promise<void>;
+    } = {},
   ) {
     let order = await OrderModel.findOne({ orgId, _id: orderId }).lean();
     if (!order) throw new NotFoundError('Order not found');
@@ -575,6 +586,13 @@ export class OrdersService {
       full ? 'Order refunded' : 'Order partly refunded',
     );
     this.deps.metrics?.orders.inc({ outcome: full ? 'refunded' : 'partially_refunded' });
+    await opts.onRefunded?.({
+      reference: order.reference,
+      amount,
+      currency: order.currency,
+      tickets: lineKeys.length,
+      full,
+    });
     return toOrder(order);
   }
 

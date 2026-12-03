@@ -11,6 +11,8 @@ export interface Org {
   id: string;
   name: string;
   slug: string;
+  /** Owners and admins must use two-step sign-in. */
+  requireTwoFactor?: boolean;
 }
 
 export interface Membership {
@@ -21,6 +23,8 @@ export interface Membership {
 export interface Member {
   user: User;
   role: Role;
+  /** Whether they use two-step sign-in. */
+  twoFactor?: boolean;
   joinedAt: string;
 }
 
@@ -28,6 +32,9 @@ export interface Member {
 export interface CurrentUser extends User {
   /** False until they open the link we email on sign-up; required to buy or create an org. */
   emailVerified: boolean;
+  twoFactorEnabled?: boolean;
+  /** The web app language saved to the account, if they picked one. */
+  locale?: 'en' | 'si' | 'ta' | null;
 }
 
 export interface Me {
@@ -457,4 +464,58 @@ export interface OrgOrderDetail {
     refunded: boolean;
     refundable: boolean;
   }[];
+}
+
+// --- Two-step sign-in, audit log, personal data -------------------------------
+
+export interface TwoFactorStatus {
+  enabled: boolean;
+  enabledAt: string | null;
+  recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauthUrl: string;
+  qrSvg: string;
+  expiresAt: string;
+}
+
+export type AuditAction =
+  | 'order.refunded'
+  | 'event.cancelled'
+  | 'member.added'
+  | 'member.role_changed'
+  | 'member.removed'
+  | 'member.left'
+  | 'org.renamed'
+  | 'org.two_factor_required'
+  | 'org.two_factor_optional';
+
+export interface AuditPerson {
+  id: string;
+  name: string;
+  email: string | null;
+  deleted: boolean;
+}
+
+export interface AuditEntry {
+  id: string;
+  action: AuditAction;
+  actor: AuditPerson;
+  target: {
+    type: 'order' | 'event' | 'user' | 'org';
+    id: string;
+    label: string | null;
+    email?: string | null;
+  };
+  details: Record<string, unknown>;
+  ip: string | null;
+  createdAt: string;
+}
+
+export interface DeletionCheck {
+  soleOwnerOf: { id: string; name: string }[];
+  upcomingTickets: number;
+  canDelete: boolean;
 }

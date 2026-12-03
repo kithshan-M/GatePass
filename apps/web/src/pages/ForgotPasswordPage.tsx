@@ -3,8 +3,10 @@ import { Link } from 'react-router';
 import { api } from '../api/client';
 import { Field } from '../components/Field';
 import { useFormError } from '../components/useFormError';
+import { useT } from '../i18n';
 
 export function ForgotPasswordPage() {
+  const { t, rich } = useT();
   const [email, setEmail] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -27,21 +29,19 @@ export function ForgotPasswordPage() {
   if (sentTo) {
     return (
       <section className="card narrow">
-        <h1>Check your inbox</h1>
-        <p role="status">
-          If an account uses <strong>{sentTo}</strong>, we&apos;ve emailed it a link to choose a new
-          password.
-        </p>
+        <h1>{t('forgot.sentTitle')}</h1>
+        <p role="status">{rich('forgot.sent', { email: <strong>{sentTo}</strong> })}</p>
         <p className="muted">
-          The link works once and expires in 1 hour. Nothing arrived after a few minutes? Check your
-          spam folder, or{' '}
-          <button type="button" className="link-button" onClick={() => setSentTo(null)}>
-            try again
-          </button>
-          .
+          {rich('forgot.sentHint', {
+            retry: (
+              <button type="button" className="link-button" onClick={() => setSentTo(null)}>
+                {t('forgot.tryAgain')}
+              </button>
+            ),
+          })}
         </p>
         <p>
-          <Link to="/login">Back to sign in</Link>
+          <Link to="/login">{t('forgot.back')}</Link>
         </p>
       </section>
     );
@@ -49,8 +49,8 @@ export function ForgotPasswordPage() {
 
   return (
     <section className="card narrow">
-      <h1>Forgot your password?</h1>
-      <p className="muted">Enter your email and we&apos;ll send you a link to choose a new one.</p>
+      <h1>{t('forgot.title')}</h1>
+      <p className="muted">{t('forgot.lead')}</p>
       <form onSubmit={onSubmit} noValidate>
         {formError.message && (
           <p className="alert" role="alert">
@@ -58,7 +58,7 @@ export function ForgotPasswordPage() {
           </p>
         )}
         <Field
-          label="Email"
+          label={t('common.email')}
           type="email"
           autoComplete="email"
           required
@@ -67,11 +67,11 @@ export function ForgotPasswordPage() {
           error={formError.field('email')}
         />
         <button type="submit" className="button" disabled={submitting}>
-          {submitting ? 'Sending…' : 'Send reset link'}
+          {submitting ? t('common.sending') : t('forgot.submit')}
         </button>
       </form>
       <p className="muted">
-        Remembered it? <Link to="/login">Sign in</Link>
+        {rich('forgot.remembered', { link: <Link to="/login">{t('common.signIn')}</Link> })}
       </p>
     </section>
   );

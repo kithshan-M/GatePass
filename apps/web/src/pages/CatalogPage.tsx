@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../api/client';
-import { CATEGORIES, type CatalogResult } from '../api/types';
+import { CATEGORIES, type CatalogResult, type Category } from '../api/types';
 import { EventCard } from '../components/events';
+import { useT } from '../i18n';
 
 type State =
   | { status: 'loading' }
@@ -11,6 +12,7 @@ type State =
 
 /** Public event listing. Search, filters and page live in the URL so results can be shared. */
 export function CatalogPage() {
+  const { t, tn } = useT();
   const [params, setParams] = useSearchParams();
   const query = params.toString();
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -25,13 +27,13 @@ export function CatalogPage() {
         !cancelled &&
         setState({
           status: 'error',
-          message: err instanceof ApiError ? err.message : 'Could not load events.',
+          message: err instanceof ApiError ? err.message : t('catalog.error'),
         }),
     );
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, t]);
 
   function update(changes: Record<string, string>) {
     const next = new URLSearchParams(params);
@@ -52,48 +54,48 @@ export function CatalogPage() {
 
   return (
     <>
-      <h1>Upcoming events</h1>
+      <h1>{t('catalog.title')}</h1>
       <form className="catalog-filters" role="search" onSubmit={onSearch}>
         <div className="field">
-          <label htmlFor="catalog-q">Search</label>
+          <label htmlFor="catalog-q">{t('catalog.search')}</label>
           <input
             id="catalog-q"
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Artist, event or venue"
+            placeholder={t('catalog.searchPlaceholder')}
           />
         </div>
         <div className="field">
-          <label htmlFor="catalog-city">City</label>
+          <label htmlFor="catalog-city">{t('catalog.city')}</label>
           <input
             id="catalog-city"
             value={city}
             onChange={(e) => setCity(e.target.value)}
-            placeholder="Any city"
+            placeholder={t('catalog.anyCity')}
           />
         </div>
         <div className="field">
-          <label htmlFor="catalog-category">Category</label>
+          <label htmlFor="catalog-category">{t('catalog.category')}</label>
           <select
             id="catalog-category"
             value={category}
             onChange={(e) => update({ category: e.target.value })}
           >
-            <option value="">All categories</option>
-            {Object.entries(CATEGORIES).map(([value, label]) => (
+            <option value="">{t('catalog.allCategories')}</option>
+            {(Object.keys(CATEGORIES) as Category[]).map((value) => (
               <option key={value} value={value}>
-                {label}
+                {t(`category.${value}`)}
               </option>
             ))}
           </select>
         </div>
         <button type="submit" className="button">
-          Search
+          {t('catalog.search')}
         </button>
       </form>
 
-      {state.status === 'loading' && <p className="muted">Loading events…</p>}
+      {state.status === 'loading' && <p className="muted">{t('catalog.loading')}</p>}
       {state.status === 'error' && (
         <p className="alert" role="alert">
           {state.message}
@@ -102,9 +104,7 @@ export function CatalogPage() {
       {state.status === 'ready' && (
         <>
           <p className="muted small" aria-live="polite">
-            {state.result.total === 0
-              ? 'No events match.'
-              : `${state.result.total.toLocaleString()} ${state.result.total === 1 ? 'event' : 'events'}`}
+            {state.result.total === 0 ? t('catalog.none') : tn('catalog.count', state.result.total)}
           </p>
           <div className="event-grid">
             {state.result.events.map((event) => (
@@ -112,17 +112,17 @@ export function CatalogPage() {
             ))}
           </div>
           {state.result.totalPages > 1 && (
-            <nav className="pagination" aria-label="Pages">
+            <nav className="pagination" aria-label={t('catalog.pages')}>
               <button
                 type="button"
                 className="button button--ghost button--small"
                 disabled={state.result.page <= 1}
                 onClick={() => update({ page: String(state.result.page - 1) })}
               >
-                Previous
+                {t('catalog.previous')}
               </button>
               <span className="muted">
-                Page {state.result.page} of {state.result.totalPages}
+                {t('catalog.pageOf', { page: state.result.page, pages: state.result.totalPages })}
               </span>
               <button
                 type="button"
@@ -130,7 +130,7 @@ export function CatalogPage() {
                 disabled={state.result.page >= state.result.totalPages}
                 onClick={() => update({ page: String(state.result.page + 1) })}
               >
-                Next
+                {t('catalog.next')}
               </button>
             </nav>
           )}

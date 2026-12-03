@@ -24,7 +24,13 @@ export class ApiError extends Error {
 }
 
 const BASE = '/api/v1';
-const NO_REFRESH = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout']);
+const NO_REFRESH = new Set([
+  '/auth/login',
+  '/auth/login/two-factor',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+]);
 
 /**
  * The API sets a readable `gp_session` cookie alongside the httpOnly auth

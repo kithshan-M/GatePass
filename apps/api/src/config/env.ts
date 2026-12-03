@@ -35,6 +35,14 @@ const envSchema = z
      * issued ticket, so keep it stable. Generate with `openssl rand -base64 48`.
      */
     TICKET_SIGNING_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    /**
+     * Encrypts secrets stored in the database (two-step sign-in keys). Keep it
+     * stable: changing it turns two-step sign-in off in practice (only recovery
+     * codes would still work). Optional: without it a key is derived from
+     * JWT_ACCESS_SECRET, which then must not change either.
+     * Generate with `openssl rand -base64 48`.
+     */
+    DATA_ENCRYPTION_KEY: z.string().min(32, 'must be at least 32 characters').optional(),
 
     /** Public address of the web app, for links in emails. */
     APP_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),

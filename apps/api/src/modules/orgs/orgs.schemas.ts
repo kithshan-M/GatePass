@@ -17,7 +17,7 @@ export const createOrgSchema = z.object({
 });
 
 export const updateOrgSchema = z
-  .object({ name: singleLine(2, 100) })
+  .object({ name: singleLine(2, 100), requireTwoFactor: z.boolean() })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'provide at least one field');
 
