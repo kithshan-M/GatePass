@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, api } from '../api/client';
-import type { EventReport, OrderStatus, OrganizerOrder, OrganizerOrderPage } from '../api/types';
+import type {
+  EventReport,
+  OrderStatus,
+  OrganizerOrder,
+  OrganizerOrderPage,
+  OrgOrderDetail,
+} from '../api/types';
 import { canManage, useOrg } from '../api/useOrg';
 import { ColumnChart, Meter, StatTile, type Column } from '../components/charts';
 import { PhaseBadge } from '../components/events';
@@ -126,7 +132,11 @@ export function EventReportPage() {
         <StatTile
           label="Refunded"
           value={money(totals.refundedAmount)}
-          detail={`${totals.refundedOrders.toLocaleString()} orders`}
+          detail={
+            totals.partlyRefundedOrders
+              ? `${totals.refundedOrders.toLocaleString()} orders, ${totals.partlyRefundedOrders.toLocaleString()} partly`
+              : `${totals.refundedOrders.toLocaleString()} orders`
+          }
         />
       </div>
 
@@ -216,30 +226,13 @@ function OrdersSection({
     setSearch(q.trim());
   }
 
-  async function refund(order: OrganizerOrder) {
-    const reason = window.prompt(
-      `Refund ${formatMoney(order.total, order.currency)} to ${order.buyer.name} (${order.reference})?\n` +
-        'Their tickets will stop working and the seats go back on sale. Tell them why:',
-    );
-    if (!reason?.trim()) return;
-    setMessage(null);
-    try {
-      await api(`/orgs/${orgId}/orders/${order.id}/refund`, {
-        method: 'POST',
-        body: { reason: reason.trim() },
-      });
-      setMessage({
-        text: `Refunded ${order.reference}. The buyer has been emailed.`,
-        error: false,
-      });
-      setVersion((v) => v + 1);
-      onRefunded();
-    } catch (err) {
-      setMessage({
-        text: err instanceof ApiError ? err.message : 'The refund failed.',
-        error: true,
-      });
-    }
+  const [refunding, setRefunding] = useState<OrganizerOrder | null>(null);
+
+  function refunded(text: string) {
+    setRefunding(null);
+    setMessage({ text, error: false });
+    setVersion((v) => v + 1);
+    onRefunded();
   }
 
   return (
@@ -287,6 +280,16 @@ function OrdersSection({
         </form>
       </div>
 
+      {refunding && (
+        <RefundPanel
+          key={refunding.id}
+          orgId={orgId}
+          order={refunding}
+          onDone={refunded}
+          onCancel={() => setRefunding(null)}
+        />
+      )}
+
       {message && (
         <p
           className={message.error ? 'alert' : 'success'}
@@ -329,7 +332,14 @@ function OrdersSection({
                     {o.checkedIn > 0 && ` · ${o.checkedIn} checked in`}
                   </div>
                 </td>
-                <td className="num">{formatMoney(o.total, o.currency)}</td>
+                <td className="num">
+                  {formatMoney(o.total, o.currency)}
+                  {o.status === 'paid' && o.refundedAmount > 0 && (
+                    <div className="muted small">
+                      {formatMoney(o.refundedAmount, o.currency)} refunded
+                    </div>
+                  )}
+                </td>
                 <td>
                   <OrderStatusBadge status={o.status} />
                   {o.refundReason && <div className="muted small">{o.refundReason}</div>}
@@ -339,13 +349,12 @@ function OrdersSection({
                     <button
                       type="button"
                       className="link-button danger"
-                      disabled={o.checkedIn > 0}
-                      title={
-                        o.checkedIn > 0 ? 'Tickets in this order were already used' : undefined
-                      }
-                      onClick={() => void refund(o)}
+                      onClick={() => {
+                        setMessage(null);
+                        setRefunding(o);
+                      }}
                     >
-                      Refund
+                      Refund…
                     </button>
                   )}
                 </td>
@@ -379,5 +388,141 @@ function OrdersSection({
         </nav>
       )}
     </section>
+  );
+}
+
+/**
+ * Pick which tickets to refund. Each ticket shows exactly what it returns
+ * (its share of the order, fees and tax included); used or already-refunded
+ * tickets can't be picked.
+ */
+function RefundPanel({
+  orgId,
+  order,
+  onDone,
+  onCancel,
+}: {
+  orgId: string;
+  order: OrganizerOrder;
+  onDone: (message: string) => void;
+  onCancel: () => void;
+}) {
+  const [detail, setDetail] = useState<OrgOrderDetail | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<OrgOrderDetail>(`/orgs/${orgId}/orders/${order.id}`).then(
+      (d) => {
+        if (cancelled) return;
+        setDetail(d);
+        // Everything refundable is picked to start with: the common case.
+        setPicked(new Set(d.tickets.filter((t) => t.refundable).map((t) => t.id)));
+      },
+      (err: unknown) =>
+        !cancelled && setError(err instanceof ApiError ? err.message : 'Could not load the order.'),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, order.id]);
+
+  const refundable = detail?.tickets.filter((t) => t.refundable) ?? [];
+  const amount = refundable.filter((t) => picked.has(t.id)).reduce((n, t) => n + t.amount, 0);
+  const all = refundable.length > 0 && refundable.every((t) => picked.has(t.id));
+  const money = (minor: number) => formatMoney(minor, order.currency);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (picked.size === 0 || !reason.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/orgs/${orgId}/orders/${order.id}/refund`, {
+        method: 'POST',
+        // Everything left: no list, so the order is closed as fully refunded.
+        body: all ? { reason: reason.trim() } : { reason: reason.trim(), ticketIds: [...picked] },
+      });
+      onDone(
+        `Refunded ${money(amount)} for ${picked.size} ${picked.size === 1 ? 'ticket' : 'tickets'} of ${order.reference}. The buyer has been emailed.`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The refund failed.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="refund-panel" onSubmit={submit} aria-labelledby="refund-heading">
+      <h4 id="refund-heading">
+        Refund {order.reference} · {order.buyer.name}
+      </h4>
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+      {!detail ? (
+        !error && <p className="muted">Loading tickets…</p>
+      ) : (
+        <>
+          <fieldset className="refund-tickets">
+            <legend>Tickets</legend>
+            {detail.tickets.map((t) => (
+              <label key={t.id} className="checkbox">
+                <input
+                  type="checkbox"
+                  disabled={!t.refundable || busy}
+                  checked={picked.has(t.id)}
+                  onChange={(e) =>
+                    setPicked((p) => {
+                      const next = new Set(p);
+                      if (e.target.checked) next.add(t.id);
+                      else next.delete(t.id);
+                      return next;
+                    })
+                  }
+                />{' '}
+                {t.label} · {money(t.amount)}
+                {t.refunded ? (
+                  <span className="muted"> · refunded</span>
+                ) : t.checkedInAt ? (
+                  <span className="muted"> · used at the door</span>
+                ) : null}
+              </label>
+            ))}
+          </fieldset>
+          <div className="field">
+            <label htmlFor="refund-reason">Reason (sent to the buyer)</label>
+            <input
+              id="refund-reason"
+              value={reason}
+              maxLength={500}
+              required
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          <p className="muted small">
+            Refunded tickets stop working and go back on sale. The money comes back out of your
+            payout account.
+          </p>
+          <div className="button-row">
+            <button
+              type="submit"
+              className="button button--danger"
+              disabled={busy || picked.size === 0 || !reason.trim()}
+            >
+              {busy ? 'Refunding…' : `Refund ${money(amount)}`}
+            </button>
+            <button type="button" className="link-button" onClick={onCancel} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+    </form>
   );
 }

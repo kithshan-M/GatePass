@@ -14,7 +14,11 @@ const ordersQuery = z.object({
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
-const refundBody = z.object({ reason: z.string().trim().min(1, 'tell the buyer why').max(500) });
+const refundBody = z.object({
+  reason: z.string().trim().min(1, 'tell the buyer why').max(500),
+  /** Refund only these tickets; omit to refund everything not refunded yet. */
+  ticketIds: z.array(objectId).min(1).max(50).optional(),
+});
 
 /**
  * Money and attendee data: admins and owners only. Mounted inside the orgs
@@ -23,7 +27,8 @@ const refundBody = z.object({ reason: z.string().trim().min(1, 'tell the buyer w
  *   GET  /:orgId/events/:eventId/report             one event: sales, tiers, attendance
  *   GET  /:orgId/events/:eventId/orders             the event's orders (filter, search, pages)
  *   GET  /:orgId/events/:eventId/attendees.csv      valid tickets as CSV
- *   POST /:orgId/orders/:orderId/refund             refund an order in full
+ *   GET  /:orgId/orders/:orderId                    one order with its tickets and each one's refundable amount
+ *   POST /:orgId/orders/:orderId/refund             refund some tickets ({ ticketIds }) or the rest of the order
  */
 export function reportsRouter(reports: ReportsService, orders: OrdersService): Router {
   const router = Router();
@@ -53,10 +58,15 @@ export function reportsRouter(reports: ReportsService, orders: OrdersService): R
       .send(csv);
   });
 
+  router.get('/:orgId/orders/:orderId', admin, async (req, res) => {
+    const { orderId } = orderParams.parse(req.params);
+    res.json(await orders.orgOrder(req.tenant!.orgId, orderId));
+  });
+
   router.post('/:orgId/orders/:orderId/refund', admin, async (req, res) => {
     const { orderId } = orderParams.parse(req.params);
-    const { reason } = refundBody.parse(req.body);
-    res.json({ order: await orders.refund(req.tenant!.orgId, orderId, reason) });
+    const { reason, ticketIds } = refundBody.parse(req.body);
+    res.json({ order: await orders.refund(req.tenant!.orgId, orderId, reason, { ticketIds }) });
   });
 
   return router;

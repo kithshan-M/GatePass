@@ -72,7 +72,24 @@ export function TierLegend({ tiers, currency }: { tiers: Tier[]; currency: strin
       {tiers.map((tier, i) => (
         <li key={tier.id}>
           <span className={`swatch seatmap-color-${i % 6}`} aria-hidden="true" />
-          {tier.name} · {tier.price === 0 ? 'Free' : formatMoney(tier.price, currency)}
+          {tier.name} ·{' '}
+          {(tier.currentPrice ?? tier.price) < tier.price ? (
+            <>
+              <span className="was-price">{formatMoney(tier.price, currency)}</span>
+              {formatMoney(tier.currentPrice!, currency)}
+              <span className="early-bird">
+                {' '}
+                early bird until{' '}
+                {new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(
+                  new Date(tier.earlyBird!.endsAt),
+                )}
+              </span>
+            </>
+          ) : tier.price === 0 ? (
+            'Free'
+          ) : (
+            formatMoney(tier.price, currency)
+          )}
         </li>
       ))}
     </ul>

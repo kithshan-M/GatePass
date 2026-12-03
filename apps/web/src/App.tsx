@@ -7,6 +7,7 @@ import { ConfirmEmailPage, VerifyEmailPage } from './pages/EmailLinkPages';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { PayoutsPage } from './pages/PayoutsPage';
+import { PromoCodesPage } from './pages/PromoCodesPage';
 import { SimulatedOnboardingPage } from './pages/SimulatedOnboardingPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { CheckInPage } from './pages/CheckInPage';
@@ -101,6 +102,14 @@ export function App() {
             element={
               <RequireAuth>
                 <ReportsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orgs/:orgId/promo-codes"
+            element={
+              <RequireAuth>
+                <PromoCodesPage />
               </RequireAuth>
             }
           />

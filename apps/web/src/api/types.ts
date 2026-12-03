@@ -95,6 +95,18 @@ export interface Tier {
   price: number;
   sectionIds: string[];
   capacity: number;
+  /** A lower price until `endsAt`. */
+  earlyBird?: { price: number; endsAt: string } | null;
+  /** What a ticket costs right now: the early-bird price while it lasts. */
+  currentPrice?: number;
+}
+
+export interface TaxSettings {
+  name: string;
+  /** Basis points: 1500 = 15%. */
+  rateBps: number;
+  /** Prices already include it (shown, not added). */
+  inclusive: boolean;
 }
 
 export interface EventSummary {
@@ -109,6 +121,9 @@ export interface EventSummary {
   currency: string;
   capacity: Capacity;
   priceRange: { min: number; max: number } | null;
+  /** Added to each paid ticket at checkout. */
+  bookingFee?: number;
+  tax?: TaxSettings | null;
   tierCount?: number;
   organizer?: { name: string; slug: string } | null;
 }
@@ -176,6 +191,11 @@ export interface Order {
   ticketCount: number;
   total: number;
   currency: string;
+  pricing: OrderPricing;
+  promoCode: string | null;
+  /** Sum of refunds so far; equals `total` once fully refunded. */
+  refundedAmount: number;
+  refunds: { id: string; amount: number; tickets: number; reason: string; createdAt: string }[];
   payment: { provider: 'stripe' | 'simulated' | 'none'; clientSecret?: string; lastError?: string };
   expiresAt: string;
   paidAt: string | null;
@@ -260,6 +280,8 @@ export interface EventReport {
     capacity: number;
     checkedIn: number;
     refundedOrders: number;
+    /** Paid orders with some tickets refunded. */
+    partlyRefundedOrders?: number;
     refundedAmount: number;
   };
   tiers: {
@@ -310,6 +332,8 @@ export interface OrganizerOrder {
   checkedIn: number;
   total: number;
   currency: string;
+  /** Refunded so far: part of `total` for partial refunds. */
+  refundedAmount: number;
   createdAt: string;
   paidAt: string | null;
   refundedAt: string | null;
@@ -356,5 +380,59 @@ export interface PayoutsOverview {
     net: number;
     /** Paid before payouts were set up: the platform holds this money. */
     withoutPayout: number;
+  }[];
+}
+
+/** How an order's total was built. */
+export interface OrderPricing {
+  subtotal: number;
+  discount: number;
+  fees: number;
+  tax: number;
+  taxInclusive: boolean;
+  taxName: string | null;
+  taxRateBps: number;
+}
+
+/** GET /events/:eventId/quote */
+export interface Quote {
+  currency: string;
+  ticketCount: number;
+  pricing: OrderPricing;
+  total: number;
+  promo: { code: string; description: string } | null;
+}
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  description: string;
+  kind: 'percent' | 'amount';
+  percentBps: number | null;
+  amount: number | null;
+  currency: string | null;
+  eventIds: string[];
+  maxUses: number | null;
+  usedCount: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  active: boolean;
+  createdAt: string;
+}
+
+/** GET /orgs/:orgId/orders/:orderId */
+export interface OrgOrderDetail {
+  order: Order;
+  tickets: {
+    id: string;
+    code: string;
+    label: string;
+    tierName: string | null;
+    status: 'valid' | 'void';
+    checkedInAt: string | null;
+    /** This ticket's share of what the buyer paid. */
+    amount: number;
+    refunded: boolean;
+    refundable: boolean;
   }[];
 }

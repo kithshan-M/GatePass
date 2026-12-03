@@ -2,7 +2,12 @@ import { Types } from 'mongoose';
 import { NotFoundError } from '../../lib/errors.js';
 import { EventModel } from '../events/event.model.js';
 import { eventPhase, tierCapacity } from '../events/lifecycle.js';
-import { OrderModel, type OrderStatus } from '../orders/order.model.js';
+import {
+  NET_AMOUNT,
+  OrderModel,
+  REFUNDED_AMOUNT,
+  type OrderStatus,
+} from '../orders/order.model.js';
 import { TicketModel, seatLabel } from '../tickets/ticket.model.js';
 import { UserModel } from '../users/user.model.js';
 
@@ -25,13 +30,25 @@ export class ReportsService {
     const match = { orgId: id(orgId), eventId: id(eventId) };
 
     const [orderTotals, ticketGroups, salesByDay, checkIns] = await Promise.all([
-      OrderModel.aggregate<{ _id: OrderStatus; orders: number; amount: number; tickets: number }>([
+      OrderModel.aggregate<{
+        _id: OrderStatus;
+        orders: number;
+        amount: number;
+        refunded: number;
+        partlyRefunded: number;
+        tickets: number;
+      }>([
         { $match: { ...match, status: { $in: ['paid', 'refunded'] } } },
         {
           $group: {
             _id: '$status',
             orders: { $sum: 1 },
-            amount: { $sum: '$total' },
+            // What the organizer keeps: totals less any refunds, partial ones included.
+            amount: { $sum: NET_AMOUNT },
+            refunded: { $sum: REFUNDED_AMOUNT },
+            partlyRefunded: {
+              $sum: { $cond: [{ $gt: [{ $ifNull: ['$refundedAmount', 0] }, 0] }, 1, 0] },
+            },
             tickets: { $sum: '$ticketCount' },
           },
         },
@@ -57,7 +74,7 @@ export class ReportsService {
           $group: {
             _id: { $dateToString: { format: '%Y-%m-%d', date: '$paidAt', timezone: tz } },
             tickets: { $sum: '$ticketCount' },
-            revenue: { $sum: '$total' },
+            revenue: { $sum: NET_AMOUNT },
           },
         },
         { $sort: { _id: 1 } },
@@ -116,7 +133,9 @@ export class ReportsService {
         capacity: event.capacity.total,
         checkedIn,
         refundedOrders: refunded?.orders ?? 0,
-        refundedAmount: refunded?.amount ?? 0,
+        /** Paid orders with some tickets refunded. */
+        partlyRefundedOrders: paid?.partlyRefunded ?? 0,
+        refundedAmount: (paid?.refunded ?? 0) + (refunded?.refunded ?? 0),
       },
       tiers,
       salesByDay: fillDays(
@@ -148,7 +167,7 @@ export class ReportsService {
         .lean(),
       OrderModel.aggregate<{ _id: Types.ObjectId; revenue: number; orders: number }>([
         { $match: { ...match, status: 'paid' } },
-        { $group: { _id: '$eventId', revenue: { $sum: '$total' }, orders: { $sum: 1 } } },
+        { $group: { _id: '$eventId', revenue: { $sum: NET_AMOUNT }, orders: { $sum: 1 } } },
       ]),
       TicketModel.aggregate<{ _id: Types.ObjectId; sold: number; checkedIn: number }>([
         { $match: { ...match, status: 'valid' } },
@@ -263,6 +282,7 @@ export class ReportsService {
           checkedIn: usedBy.get(o._id.toString()) ?? 0,
           total: o.total,
           currency: o.currency,
+          refundedAmount: o.refundedAmount ?? (o.status === 'refunded' ? o.total : 0),
           createdAt: o.createdAt,
           paidAt: o.paidAt,
           refundedAt: o.refundedAt,

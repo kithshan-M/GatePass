@@ -3,7 +3,7 @@ import type { Types } from 'mongoose';
 import { AppError, NotFoundError, validationFailed } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
 import { EventModel, type Event } from '../events/event.model.js';
-import { eventPhase, type EventPhase, type Tier } from '../events/lifecycle.js';
+import { eventPhase, type EventPhase, type Tier, currentPrice } from '../events/lifecycle.js';
 import type { HoldChanges, HoldResult, HoldStore, Snapshot } from './holdStore.js';
 
 /** Pushed to everyone watching an event. `ga` is seats still available per standing section. */
@@ -265,9 +265,21 @@ export class HoldsService {
 
   /** The shopper's hold, priced from the event's tiers. */
   private describe(event: LoadedEvent, mine: Snapshot['mine']) {
+    const now = new Date();
     const tierOf = (sectionId: string) => {
       const tier = event.tierBySection.get(sectionId);
-      return tier ? { id: tier.id, name: tier.name, price: tier.price } : null;
+      if (!tier) return null;
+      const price = currentPrice(tier, now);
+      return {
+        id: tier.id,
+        name: tier.name,
+        price,
+        // Shown as "early bird, until …; then {regularPrice}".
+        ...(price < tier.price && {
+          regularPrice: tier.price,
+          earlyBirdEndsAt: tier.earlyBird!.endsAt.toISOString(),
+        }),
+      };
     };
 
     const seats = mine.seats

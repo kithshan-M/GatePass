@@ -4,6 +4,7 @@ import { ApiError, api } from '../api/client';
 import type { OrgEvent } from '../api/types';
 import { tierColor } from '../components/events';
 import { minorToInput, parseMoney } from '../lib/money';
+import { isoToZonedInput, zonedInputToIso } from '../lib/time';
 import { SeatMapCanvas } from './SeatMapCanvas';
 
 interface Row {
@@ -12,6 +13,18 @@ interface Row {
   description: string;
   price: string;
   sectionIds: string[];
+  /** Early-bird price and its end, in the venue's time zone; both empty for none. */
+  earlyPrice: string;
+  earlyEnds: string;
+}
+
+/** Event-wide extras, edited and locked with the tiers. */
+interface Extras {
+  bookingFee: string;
+  taxName: string;
+  /** Percent, e.g. "15" or "7.5"; empty for no tax. */
+  taxRate: string;
+  taxInclusive: boolean;
 }
 
 const toRows = (event: OrgEvent): Row[] =>
@@ -21,7 +34,16 @@ const toRows = (event: OrgEvent): Row[] =>
     description: t.description ?? '',
     price: minorToInput(t.price, event.currency),
     sectionIds: t.sectionIds,
+    earlyPrice: t.earlyBird ? minorToInput(t.earlyBird.price, event.currency) : '',
+    earlyEnds: t.earlyBird ? isoToZonedInput(t.earlyBird.endsAt, event.venue.timezone) : '',
   }));
+
+const toExtras = (event: OrgEvent): Extras => ({
+  bookingFee: event.bookingFee ? minorToInput(event.bookingFee, event.currency) : '',
+  taxName: event.tax?.name ?? '',
+  taxRate: event.tax ? String(event.tax.rateBps / 100) : '',
+  taxInclusive: event.tax?.inclusive ?? false,
+});
 
 function nextTierId(rows: Row[]): string {
   const used = new Set(rows.map((r) => r.id));
@@ -38,8 +60,9 @@ interface Props {
 
 export function TierEditor({ event, orgId, editable, onSaved }: Props) {
   const [rows, setRows] = useState<Row[]>(() => toRows(event));
+  const [extras, setExtras] = useState<Extras>(() => toExtras(event));
   /** Last saved state, for detecting unsaved changes. */
-  const [baseline, setBaseline] = useState<Row[]>(rows);
+  const [baseline, setBaseline] = useState(() => JSON.stringify([rows, extras]));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -50,7 +73,12 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
     rows.forEach((row, i) => row.sectionIds.forEach((id) => map.set(id, i)));
     return map;
   }, [rows]);
-  const dirty = JSON.stringify(rows) !== JSON.stringify(baseline);
+  const dirty = JSON.stringify([rows, extras]) !== baseline;
+  const zone = event.venue.timezone;
+  const setExtra = (patch: Partial<Extras>) => {
+    setSaved(false);
+    setExtras((x) => ({ ...x, ...patch }));
+  };
   const unassigned = sections.filter((s) => !owner.has(s.id));
 
   const update = (i: number, patch: Partial<Row>) => {
@@ -78,23 +106,54 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
         );
         return;
       }
+      let earlyBird = null;
+      if (row.earlyPrice.trim() || row.earlyEnds) {
+        const earlyPrice = parseMoney(row.earlyPrice, event.currency);
+        const endsAt = row.earlyEnds ? zonedInputToIso(row.earlyEnds, zone) : null;
+        if (earlyPrice === null || !endsAt) {
+          setError(`"${row.name || 'Untitled'}" needs both an early-bird price and when it ends.`);
+          return;
+        }
+        earlyBird = { price: earlyPrice, endsAt };
+      }
       tiers.push({
         id: row.id,
         name: row.name,
         description: row.description,
         price,
         sectionIds: row.sectionIds,
+        earlyBird,
       });
+    }
+    const bookingFee = extras.bookingFee.trim() ? parseMoney(extras.bookingFee, event.currency) : 0;
+    if (bookingFee === null) {
+      setError(`The booking fee needs a valid amount in ${event.currency}.`);
+      return;
+    }
+    let tax = null;
+    if (extras.taxRate.trim()) {
+      const rate = Number(extras.taxRate);
+      if (!Number.isFinite(rate) || rate <= 0 || rate > 50) {
+        setError('The tax rate must be a percentage between 0 and 50.');
+        return;
+      }
+      tax = {
+        name: extras.taxName.trim() || 'Tax',
+        rateBps: Math.round(rate * 100),
+        inclusive: extras.taxInclusive,
+      };
     }
     setSaving(true);
     try {
       const res = await api<{ event: OrgEvent }>(`/orgs/${orgId}/events/${event.id}`, {
         method: 'PATCH',
-        body: { tiers },
+        body: { tiers, bookingFee, tax },
       });
       const savedRows = toRows(res.event);
+      const savedExtras = toExtras(res.event);
       setRows(savedRows);
-      setBaseline(savedRows);
+      setExtras(savedExtras);
+      setBaseline(JSON.stringify([savedRows, savedExtras]));
       setSaved(true);
       onSaved(res.event);
     } catch (err) {
@@ -111,7 +170,7 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
     <section className="card">
       <h2>Tickets</h2>
       {!editable && event.status !== 'draft' && (
-        <p className="muted small">Ticket tiers are locked once an event is published.</p>
+        <p className="muted small">Prices, fees and tax are locked once an event is published.</p>
       )}
 
       <div className="editor-canvas">
@@ -154,6 +213,32 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
                         : undefined
                     }
                     onChange={(e) => update(i, { price: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="field-pair">
+                <div className="field">
+                  <label htmlFor={`${row.id}-early`}>Early-bird price (optional)</label>
+                  <input
+                    id={`${row.id}-early`}
+                    inputMode="decimal"
+                    value={row.earlyPrice}
+                    disabled={!editable}
+                    aria-invalid={rowError(i, 'earlyBird.price') ? true : undefined}
+                    onChange={(e) => update(i, { earlyPrice: e.target.value })}
+                  />
+                  {rowError(i, 'earlyBird.price') && (
+                    <p className="field-error">{rowError(i, 'earlyBird.price')}</p>
+                  )}
+                </div>
+                <div className="field">
+                  <label htmlFor={`${row.id}-early-ends`}>Early bird ends</label>
+                  <input
+                    id={`${row.id}-early-ends`}
+                    type="datetime-local"
+                    value={row.earlyEnds}
+                    disabled={!editable}
+                    onChange={(e) => update(i, { earlyEnds: e.target.value })}
                   />
                 </div>
               </div>
@@ -208,6 +293,58 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
         ))}
       </ol>
 
+      <fieldset className="fees-fieldset" disabled={!editable}>
+        <legend>Fees and tax</legend>
+        <p className="muted small">
+          Shown to buyers before they pay. The booking fee is added to each paid ticket and is
+          yours, like the ticket price.
+        </p>
+        <div className="field-pair">
+          <div className="field">
+            <label htmlFor="booking-fee">Booking fee per ticket ({event.currency})</label>
+            <input
+              id="booking-fee"
+              inputMode="decimal"
+              placeholder="0"
+              value={extras.bookingFee}
+              onChange={(e) => setExtra({ bookingFee: e.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="tax-rate">Tax rate % (optional)</label>
+            <input
+              id="tax-rate"
+              inputMode="decimal"
+              placeholder="e.g. 15"
+              value={extras.taxRate}
+              onChange={(e) => setExtra({ taxRate: e.target.value })}
+            />
+          </div>
+        </div>
+        {extras.taxRate.trim() !== '' && (
+          <div className="field-pair">
+            <div className="field">
+              <label htmlFor="tax-name">Tax name</label>
+              <input
+                id="tax-name"
+                maxLength={30}
+                placeholder="e.g. VAT"
+                value={extras.taxName}
+                onChange={(e) => setExtra({ taxName: e.target.value })}
+              />
+            </div>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={extras.taxInclusive}
+                onChange={(e) => setExtra({ taxInclusive: e.target.checked })}
+              />{' '}
+              Prices already include this tax
+            </label>
+          </div>
+        )}
+      </fieldset>
+
       {editable && (
         <div className="form-actions">
           <button
@@ -221,6 +358,8 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
                   name: rs.length === 0 ? 'General admission' : `Tier ${rs.length + 1}`,
                   description: '',
                   price: '',
+                  earlyPrice: '',
+                  earlyEnds: '',
                   // The first tier gets every section; later ones start empty.
                   sectionIds: rs.length === 0 ? sections.map((s) => s.id) : [],
                 },
@@ -230,7 +369,7 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
             + Add tier
           </button>
           <button type="button" className="button" disabled={!dirty || saving} onClick={save}>
-            {saving ? 'Saving…' : 'Save tiers'}
+            {saving ? 'Saving…' : 'Save tickets'}
           </button>
           {saved && !dirty && (
             <span className="success" role="status">

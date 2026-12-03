@@ -5,6 +5,7 @@ import type { Order, OrderStatus, PaymentConfig, Ticket } from '../api/types';
 import { SimulatedPayment, StripePayment } from '../checkout/payment';
 import { formatMoney } from '../lib/money';
 import { formatInZone } from '../lib/time';
+import { PriceBreakdown } from '../components/PriceBreakdown';
 import { Countdown } from '../seatmap/SeatPicker';
 
 const FAILURE: Record<string, string> = {
@@ -123,12 +124,35 @@ export function OrderPage() {
               ),
             )}
           </ul>
-          <p className="hold-total">
-            <span>
-              {order.ticketCount} {order.ticketCount === 1 ? 'ticket' : 'tickets'}
-            </span>
-            <strong>{order.total === 0 ? 'Free' : formatMoney(order.total, order.currency)}</strong>
-          </p>
+          {order.total === 0 && order.pricing.subtotal === 0 ? (
+            <p className="hold-total">
+              <span>
+                {order.ticketCount} {order.ticketCount === 1 ? 'ticket' : 'tickets'}
+              </span>
+              <strong>Free</strong>
+            </p>
+          ) : (
+            <PriceBreakdown
+              pricing={order.pricing}
+              total={order.total}
+              currency={order.currency}
+              promoCode={order.promoCode}
+              ticketCount={order.ticketCount}
+            />
+          )}
+          {order.refunds.length > 0 && (
+            <div className="refund-list">
+              <h3>Refunds</h3>
+              <ul>
+                {order.refunds.map((r) => (
+                  <li key={r.id}>
+                    <strong>{formatMoney(r.amount, order.currency)}</strong> for {r.tickets}{' '}
+                    {r.tickets === 1 ? 'ticket' : 'tickets'} · {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
 
         {pending && !confirming && (

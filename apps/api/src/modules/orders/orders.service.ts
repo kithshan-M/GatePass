@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import type { Types } from 'mongoose';
-import { AppError, NotFoundError } from '../../lib/errors.js';
+import { AppError, NotFoundError, validationFailed } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
 import type { Metrics } from '../../lib/metrics.js';
 import { isDuplicateKeyError } from '../../lib/mongoErrors.js';
@@ -8,12 +9,16 @@ import type { HoldStore } from '../holds/holdStore.js';
 import type { HoldsService } from '../holds/holds.service.js';
 import type { PaymentEvent, PaymentProvider } from '../payments/provider.js';
 import { SimulatedProvider } from '../payments/simulated.js';
-import { TicketModel } from '../tickets/ticket.model.js';
+import { TicketModel, seatLabel } from '../tickets/ticket.model.js';
 import { platformFee } from '../payments/payouts.js';
 import type { PayoutsService } from '../payouts/payouts.service.js';
+import { PromosService, discountOf } from '../promos/promos.service.js';
+import { priceOrder, type Pricing } from './pricing.js';
 import {
   OrderModel,
   newReference,
+  orderLines,
+  orderShares,
   toOrder,
   type Order,
   type OrderItem,
@@ -31,7 +36,8 @@ export interface OrderJobs {
   /** Refund every paid order of a cancelled event (and cancel unpaid ones). */
   refundEvent(orgId: string, eventId: string): Promise<void>;
   /** Tell the buyer their order was refunded. */
-  emailRefund(orderId: string): Promise<void>;
+  /** Tells the buyer about a refund (`refundId`: which one, for partial refunds). */
+  emailRefund(orderId: string, refundId?: string): Promise<void>;
 }
 
 /** A refund claim older than this is considered abandoned (the process died mid-refund). */
@@ -62,43 +68,62 @@ export class OrdersService {
        * routed to anyone and payouts are never required.
        */
       payouts?: Pick<PayoutsService, 'destination' | 'required' | 'feeBps'>;
+      promos?: PromosService;
     },
-  ) {}
+  ) {
+    this.promos = deps.promos ?? new PromosService();
+  }
+
+  private readonly promos: PromosService;
+
+  /**
+   * What the shopper's current hold would cost, with an optional promo code:
+   * ticket prices, discount, booking fees, tax and total. Nothing is reserved.
+   */
+  async quote(eventId: string, userId: string, promoCode?: string) {
+    const event = await this.publishedEvent(eventId);
+    const hold = await this.deps.holds.myHold(eventId, userId);
+    const { items, pricing, promo } = await this.price(event, hold, promoCode);
+    return {
+      currency: event.currency,
+      ticketCount: hold.ticketCount,
+      items,
+      pricing: omitShares(pricing),
+      total: pricing.total,
+      promo: promo && { code: promo.code, description: promo.description },
+    };
+  }
 
   /**
    * Turns the shopper's current hold into an order awaiting payment.
    * Retrying with the same idempotency key returns the same order.
    */
-  async checkout(eventId: string, userId: string, idempotencyKey: string) {
+  async checkout(eventId: string, userId: string, idempotencyKey: string, promoCode?: string) {
     const existing = await this.findByKey(userId, idempotencyKey);
     if (existing) return toOrder(existing);
 
     const { holds, store, provider } = this.deps;
-    const event = await EventModel.findOne({
-      _id: eventId,
-      status: { $in: ['published', 'cancelled'] },
-    })
-      .setOptions({ crossTenant: true })
-      .lean();
-    if (!event) throw new NotFoundError('Event not found');
+    const event = await this.publishedEvent(eventId);
     await holds.assertOnSale(eventId);
 
     const hold = await holds.myHold(eventId, userId);
     if (hold.ticketCount === 0) throw new AppError(409, 'EMPTY_HOLD', 'Pick some seats first');
+    const { items, pricing, promo } = await this.price(event, hold, promoCode);
+    const total = pricing.total;
 
     // Paid orders go to the organizer's payout account, which must be ready
     // whenever real money moves.
     const payouts = this.deps.payouts;
     const destination =
-      hold.subtotal > 0 && payouts ? await payouts.destination(event.orgId.toString()) : null;
-    if (hold.subtotal > 0 && !destination && payouts?.required) {
+      total > 0 && payouts ? await payouts.destination(event.orgId.toString()) : null;
+    if (total > 0 && !destination && payouts?.required) {
       throw new AppError(
         409,
         'PAYOUTS_NOT_READY',
         "This organizer can't take payments right now. Please try again later.",
       );
     }
-    const fee = destination ? platformFee(hold.subtotal, payouts!.feeBps) : 0;
+    const fee = destination ? platformFee(total, payouts!.feeBps) : 0;
 
     // Starting a new checkout replaces any unpaid one for the same event.
     const pending = await OrderModel.find({
@@ -113,29 +138,8 @@ export class OrdersService {
     if (!expiresAt)
       throw new AppError(409, 'EMPTY_HOLD', 'Your seats were released. Please pick them again.');
 
-    const items: OrderItem[] = [
-      ...hold.seats.map((s) => ({
-        kind: 'seat' as const,
-        seatId: s.id,
-        sectionId: s.id.split('/')[0]!,
-        section: s.section,
-        row: s.row,
-        number: s.number,
-        tierId: s.tier?.id ?? null,
-        tierName: s.tier?.name ?? null,
-        price: s.price,
-      })),
-      ...hold.standing.map((s) => ({
-        kind: 'standing' as const,
-        sectionId: s.sectionId,
-        section: s.section,
-        quantity: s.quantity,
-        tierId: s.tier?.id ?? null,
-        tierName: s.tier?.name ?? null,
-        unitPrice: s.unitPrice,
-        price: s.price,
-      })),
-    ];
+    // A limited code is taken atomically; it's given back if the order goes no further.
+    if (promo) await this.promos.claim(promo);
 
     let created;
     try {
@@ -146,8 +150,11 @@ export class OrdersService {
         reference: newReference(),
         items,
         ticketCount: hold.ticketCount,
-        total: hold.subtotal,
+        total,
         currency: event.currency,
+        pricing: omitShares(pricing),
+        shares: pricing.shares,
+        promo: promo && { promoId: promo._id, code: promo.code, released: false },
         event: {
           title: event.title,
           startsAt: event.startsAt,
@@ -155,13 +162,14 @@ export class OrdersService {
           timezone: event.venue.timezone,
         },
         payment: {
-          provider: hold.subtotal === 0 ? 'none' : provider.name,
+          provider: total === 0 ? 'none' : provider.name,
           ...(destination && { destination, platformFee: fee }),
         },
         idempotencyKey,
         expiresAt: new Date(expiresAt),
       });
     } catch (err) {
+      if (promo) await this.promos.release(event.orgId, promo._id);
       // A concurrent retry with the same key won the race.
       if (isDuplicateKeyError(err)) {
         const winner = await this.findByKey(userId, idempotencyKey);
@@ -197,12 +205,79 @@ export class OrdersService {
         { orgId: event.orgId, _id: created._id, status: 'pending_payment' },
         { $set: { status: 'failed', failureReason: 'payment_setup_failed' } },
       );
+      await this.releasePromo(created.toObject());
       throw new AppError(502, 'PAYMENT_SETUP_FAILED', FAILURE_MESSAGES.payment_setup_failed!);
     }
     if (!order) throw new Error(`Order ${orderId} disappeared during checkout`);
 
     await this.deps.jobs.scheduleExpiry(orderId, order.expiresAt);
     return toOrder(order);
+  }
+
+  private async publishedEvent(eventId: string) {
+    const event = await EventModel.findOne({
+      _id: eventId,
+      status: { $in: ['published', 'cancelled'] },
+    })
+      .setOptions({ crossTenant: true })
+      .lean();
+    if (!event) throw new NotFoundError('Event not found');
+    return event;
+  }
+
+  /** The hold as order items, priced with the event's fees and tax and an optional promo code. */
+  private async price(
+    event: Awaited<ReturnType<OrdersService['publishedEvent']>>,
+    hold: Awaited<ReturnType<HoldsService['myHold']>>,
+    promoCode?: string,
+  ) {
+    const items: OrderItem[] = [
+      ...hold.seats.map((s) => ({
+        kind: 'seat' as const,
+        seatId: s.id,
+        sectionId: s.id.split('/')[0]!,
+        section: s.section,
+        row: s.row,
+        number: s.number,
+        tierId: s.tier?.id ?? null,
+        tierName: s.tier?.name ?? null,
+        price: s.price,
+      })),
+      ...hold.standing.map((s) => ({
+        kind: 'standing' as const,
+        sectionId: s.sectionId,
+        section: s.section,
+        quantity: s.quantity,
+        tierId: s.tier?.id ?? null,
+        tierName: s.tier?.name ?? null,
+        unitPrice: s.unitPrice,
+        price: s.price,
+      })),
+    ];
+    const promo = promoCode
+      ? await this.promos.find(
+          event.orgId,
+          { id: event._id.toString(), currency: event.currency },
+          promoCode,
+        )
+      : null;
+    const pricing = priceOrder({
+      lines: orderLines(items),
+      bookingFee: event.bookingFee ?? 0,
+      tax: event.tax ?? null,
+      discount: promo ? discountOf(promo) : null,
+    });
+    return { items, pricing, promo };
+  }
+
+  /** An order that ended unpaid gives its promo code use back, once. */
+  private async releasePromo(order: Pick<StoredOrder, '_id' | 'orgId' | 'promo'>) {
+    if (!order.promo) return;
+    const released = await OrderModel.updateOne(
+      { orgId: order.orgId, _id: order._id, 'promo.released': false },
+      { $set: { 'promo.released': true } },
+    );
+    if (released.modifiedCount === 1) await this.promos.release(order.orgId, order.promo.promoId);
   }
 
   /**
@@ -346,25 +421,29 @@ export class OrdersService {
   }
 
   /**
-   * Refunds a paid order in full: money back through the payment provider,
-   * tickets voided, seats back on sale, buyer emailed.
+   * Refunds some tickets of a paid order (`ticketIds`), or everything not yet
+   * refunded. Each ticket returns exactly its share of what the buyer paid
+   * (fees, discount and tax included); refunding the last tickets makes the
+   * order "refunded". Refunded tickets are voided and go back on sale, the
+   * money comes back out of the organizer's payout account, and the buyer is
+   * emailed.
    *
    * Safe to retry and to run concurrently. The order is claimed first; the
-   * provider refund is idempotent; and the order only becomes "refunded" once
-   * the provider confirms, so a failed refund leaves it paid and retryable.
+   * refund's id depends only on its tickets, so a retry reuses the provider's
+   * idempotency key; and nothing is recorded until the provider confirms.
    *
-   * `allowUsedTickets` is for cancelled events: organizers can't refund an
-   * order whose tickets were already used, but a cancelled event refunds all.
+   * `allowUsedTickets` is for cancelled events: organizers can't refund
+   * tickets already used at the door, but a cancelled event refunds all.
    */
   async refund(
     orgId: string,
     orderId: string,
     reason: string,
-    opts: { allowUsedTickets?: boolean } = {},
+    opts: { allowUsedTickets?: boolean; ticketIds?: string[] } = {},
   ) {
     let order = await OrderModel.findOne({ orgId, _id: orderId }).lean();
     if (!order) throw new NotFoundError('Order not found');
-    if (order.status === 'refunded') return toOrder(order);
+    if (order.status === 'refunded' && !opts.ticketIds?.length) return toOrder(order);
     if (order.status !== 'paid') {
       throw new AppError(
         409,
@@ -372,16 +451,54 @@ export class OrdersService {
         `Only paid orders can be refunded; this one is ${order.status.replace('_', ' ')}`,
       );
     }
+
+    const refunded = new Set((order.refunds ?? []).flatMap((r) => r.lineKeys));
+    const remaining = orderShares(order).filter((s) => !refunded.has(s.lineKey));
+    let lineKeys: string[];
+    if (opts.ticketIds?.length) {
+      const wanted = new Set(opts.ticketIds);
+      const tickets = await TicketModel.find({ orgId, orderId, _id: { $in: [...wanted] } })
+        .select({ lineKey: 1, status: 1, checkedInAt: 1 })
+        .lean();
+      if (tickets.length !== wanted.size) {
+        throw validationFailed([
+          { path: 'ticketIds', message: 'include tickets from another order' },
+        ]);
+      }
+      if (tickets.some((t) => t.status !== 'valid' || refunded.has(t.lineKey))) {
+        throw validationFailed([
+          { path: 'ticketIds', message: 'include tickets already refunded' },
+        ]);
+      }
+      lineKeys = tickets.map((t) => t.lineKey);
+    } else {
+      lineKeys = remaining.map((s) => s.lineKey);
+    }
     if (!opts.allowUsedTickets) {
-      const used = await TicketModel.countDocuments({ orgId, orderId, checkedInAt: { $ne: null } });
+      const used = await TicketModel.countDocuments({
+        orgId,
+        orderId,
+        lineKey: { $in: lineKeys },
+        checkedInAt: { $ne: null },
+      });
       if (used > 0) {
         throw new AppError(
           409,
           'TICKETS_USED',
-          `${used} ${used === 1 ? 'ticket in this order has' : 'tickets in this order have'} already been used at the door`,
+          opts.ticketIds?.length
+            ? `${used} ${used === 1 ? 'ticket has' : 'tickets have'} already been used at the door`
+            : `${used} ${used === 1 ? 'ticket in this order has' : 'tickets in this order have'} already been used at the door`,
         );
       }
     }
+
+    const chosen = new Set(lineKeys);
+    const amount = remaining.filter((s) => chosen.has(s.lineKey)).reduce((n, s) => n + s.amount, 0);
+    const full = chosen.size === remaining.length;
+    const refundId = `r${(order.refunds?.length ?? 0) + 1}-${createHash('sha256')
+      .update([...chosen].sort().join(','))
+      .digest('hex')
+      .slice(0, 10)}`;
 
     const now = new Date();
     const claimed = await OrderModel.updateOne(
@@ -402,11 +519,14 @@ export class OrdersService {
       throw new AppError(409, 'REFUND_IN_PROGRESS', 'This order is already being refunded');
     }
 
-    if (order.payment.intentId && order.total > 0) {
+    if (order.payment.intentId && amount > 0) {
+      const wholeOrder = full && (order.refundedAmount ?? 0) === 0;
       try {
         await this.deps.provider.refund(order.payment.intentId, {
           // The organizer's share comes back out of their account.
           reverseTransfer: Boolean(order.payment.destination),
+          // A first, whole refund keeps the simpler form (and its idempotency key).
+          ...(!wholeOrder && { amount, key: refundId }),
         });
       } catch (err) {
         await OrderModel.updateOne({ orgId, _id: orderId }, { $set: { refundClaimedAt: null } });
@@ -420,32 +540,69 @@ export class OrdersService {
     }
 
     order = await OrderModel.findOneAndUpdate(
-      { orgId, _id: orderId, status: 'paid' },
+      { orgId, _id: orderId, status: 'paid', refundClaimedAt: now },
       {
+        $push: { refunds: { id: refundId, amount, lineKeys, reason, createdAt: new Date() } },
+        $inc: { refundedAmount: amount },
         $set: {
-          status: 'refunded',
-          refundedAt: new Date(),
-          refundReason: reason,
           refundClaimedAt: null,
+          ...(full && { status: 'refunded', refundedAt: new Date(), refundReason: reason }),
         },
       },
       { returnDocument: 'after' },
     ).lean();
     if (!order) throw new Error(`Order ${orderId} changed during its refund`);
 
-    await TicketModel.updateMany({ orgId, orderId }, { $set: { status: 'void' } });
-    await this.deps.holds.unsellOrder(order.eventId.toString(), orderId, {
-      seatIds: order.items.flatMap((i) => (i.kind === 'seat' ? [i.seatId] : [])),
-      standing: order.items.flatMap((i) =>
-        i.kind === 'standing' ? [{ sectionId: i.sectionId, quantity: i.quantity }] : [],
-      ),
+    await TicketModel.updateMany(
+      { orgId, orderId, lineKey: { $in: lineKeys } },
+      { $set: { status: 'void' } },
+    );
+    const standing = new Map<string, number>();
+    for (const key of lineKeys) {
+      if (!key.startsWith('standing:')) continue;
+      const sectionId = key.split(':')[1]!;
+      standing.set(sectionId, (standing.get(sectionId) ?? 0) + 1);
+    }
+    await this.deps.holds.unsellOrder(order.eventId.toString(), `${orderId}:${refundId}`, {
+      seatIds: lineKeys.filter((k) => k.startsWith('seat:')).map((k) => k.slice('seat:'.length)),
+      standing: [...standing].map(([sectionId, quantity]) => ({ sectionId, quantity })),
     });
-    await this.deps.jobs.emailRefund(orderId).catch((err: unknown) => {
+    await this.deps.jobs.emailRefund(orderId, refundId).catch((err: unknown) => {
       this.deps.logger.error({ err, orderId }, 'Could not queue the refund email');
     });
-    this.deps.logger.info({ orderId, reference: order.reference, reason }, 'Order refunded');
-    this.deps.metrics?.orders.inc({ outcome: 'refunded' });
+    this.deps.logger.info(
+      { orderId, reference: order.reference, reason, amount, tickets: lineKeys.length, full },
+      full ? 'Order refunded' : 'Order partly refunded',
+    );
+    this.deps.metrics?.orders.inc({ outcome: full ? 'refunded' : 'partially_refunded' });
     return toOrder(order);
+  }
+
+  /** An order for its organizer: each ticket with its share of the total and whether it can be refunded. */
+  async orgOrder(orgId: string, orderId: string) {
+    const order = await OrderModel.findOne({ orgId, _id: orderId }).lean();
+    if (!order) throw new NotFoundError('Order not found');
+    const share = new Map(orderShares(order).map((s) => [s.lineKey, s.amount]));
+    const refunded = new Set((order.refunds ?? []).flatMap((r) => r.lineKeys));
+    const tickets = await TicketModel.find({ orgId, orderId }).sort({ lineKey: 1 }).lean();
+    return {
+      order: toOrder(order),
+      tickets: tickets.map((t) => ({
+        id: t._id.toString(),
+        code: t.code,
+        label: seatLabel(t),
+        tierName: t.tierName,
+        status: t.status,
+        checkedInAt: t.checkedInAt,
+        amount: share.get(t.lineKey) ?? 0,
+        refunded: refunded.has(t.lineKey),
+        refundable:
+          order.status === 'paid' &&
+          t.status === 'valid' &&
+          !t.checkedInAt &&
+          !refunded.has(t.lineKey),
+      })),
+    };
   }
 
   /**
@@ -516,7 +673,10 @@ export class OrdersService {
       { orgId: order.orgId, _id: order._id, status: 'pending_payment' },
       { $set: { status }, $unset: { 'payment.clientSecret': 1 } },
     );
-    if (closed.modifiedCount === 1) this.deps.metrics?.orders.inc({ outcome: status });
+    if (closed.modifiedCount === 1) {
+      this.deps.metrics?.orders.inc({ outcome: status });
+      await this.releasePromo(order);
+    }
   }
 
   private async fail(order: StoredOrder, reason: keyof typeof FAILURE_MESSAGES) {
@@ -524,7 +684,10 @@ export class OrdersService {
       { orgId: order.orgId, _id: order._id, status: order.status },
       { $set: { status: 'failed', failureReason: reason }, $unset: { 'payment.clientSecret': 1 } },
     );
-    if (updated.modifiedCount === 1) this.deps.metrics?.orders.inc({ outcome: 'failed' });
+    if (updated.modifiedCount === 1) {
+      this.deps.metrics?.orders.inc({ outcome: 'failed' });
+      await this.releasePromo(order);
+    }
     if (updated.modifiedCount === 0 || !order.payment.intentId) return;
     // Money was taken but no tickets can be issued: give it back.
     await this.deps.provider.refund(order.payment.intentId, {
@@ -551,4 +714,9 @@ export class OrdersService {
     if (!order) throw new NotFoundError('Order not found');
     return order;
   }
+}
+
+/** The breakdown stored on an order; shares are kept separately. */
+function omitShares({ shares: _shares, total: _total, ...rest }: Pricing) {
+  return rest;
 }

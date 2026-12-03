@@ -61,7 +61,9 @@ export class TicketsService {
         .lean(),
     ]);
 
-    const lines = this.lines(order);
+    // Tickets refunded before they were issued are never issued.
+    const refunded = new Set((order.refunds ?? []).flatMap((r) => r.lineKeys));
+    const lines = this.lines(order).filter((l) => !refunded.has(l.lineKey));
     const existing = new Set(
       (
         await TicketModel.find({ orgId: order.orgId, orderId: order._id })
@@ -198,11 +200,15 @@ export class TicketsService {
   }
 
   /** Runs as a job after a refund. The job id makes it send once per order. */
-  async emailRefund(orderId: string) {
+  async emailRefund(orderId: string, refundId?: string) {
     const order = await OrderModel.findOne({ _id: orderId })
       .setOptions({ crossTenant: true })
       .lean();
-    if (!order || order.status !== 'refunded') return;
+    if (!order) return;
+    // Older jobs name no refund: that was always the whole order.
+    const refund = refundId ? order.refunds?.find((r) => r.id === refundId) : undefined;
+    if (refundId ? !refund : order.status !== 'refunded') return;
+    const partial = refund !== undefined && refund.lineKeys.length < order.ticketCount;
     const user = await UserModel.findById(order.userId).select({ email: 1, name: 1 }).lean();
     if (!user) return;
     await this.deps.mailer.send(
@@ -211,9 +217,10 @@ export class TicketsService {
         holderName: user.name,
         orderReference: order.reference,
         eventTitle: order.event.title,
-        amount: order.total,
+        amount: refund?.amount ?? order.total,
         currency: order.currency,
-        reason: order.refundReason ?? 'Refunded by the organizer',
+        reason: refund?.reason ?? order.refundReason ?? 'Refunded by the organizer',
+        ...(partial && { ticketsRefunded: refund.lineKeys.length }),
         ordersUrl: `${this.deps.appUrl.replace(/\/$/, '')}/orders/${orderId}`,
       }),
     );

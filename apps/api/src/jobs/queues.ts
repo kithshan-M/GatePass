@@ -96,11 +96,14 @@ export class BullJobs implements OrderJobs, TicketJobs, AccountJobs {
     });
   }
 
-  async emailRefund(orderId: string) {
+  async emailRefund(orderId: string, refundId?: string) {
     await this.queues.notifications.add(
       'email-refund',
-      { orderId },
-      { jobId: `email-refund-${orderId}`, ...retry(6, 10_000) },
+      { orderId, refundId },
+      {
+        jobId: refundId ? `email-refund-${orderId}-${refundId}` : `email-refund-${orderId}`,
+        ...retry(6, 10_000),
+      },
     );
   }
 }
@@ -164,8 +167,10 @@ export async function startWorkers(opts: {
     async (job) => {
       const data = job.data as { orderId: string; reason: 'issued' | 'resend' };
       if (job.name === 'email-tickets') await opts.tickets.emailOrder(data.orderId, data.reason);
-      else if (job.name === 'email-refund') await opts.tickets.emailRefund(data.orderId);
-      else if (job.name === 'email-account') await opts.mailer.send(job.data as Mail);
+      else if (job.name === 'email-refund') {
+        const { refundId } = job.data as { refundId?: string };
+        await opts.tickets.emailRefund(data.orderId, refundId);
+      } else if (job.name === 'email-account') await opts.mailer.send(job.data as Mail);
     },
     5,
   );

@@ -93,15 +93,19 @@ export class StripeProvider implements PaymentProvider {
     return mapStatus((await this.stripe.paymentIntents.cancel(intentId)).status);
   }
 
-  async refund(intentId: string, options: { reverseTransfer?: boolean } = {}) {
+  async refund(
+    intentId: string,
+    options: { reverseTransfer?: boolean; amount?: number; key?: string } = {},
+  ) {
     await this.stripe.refunds.create(
       {
         payment_intent: intentId,
+        ...(options.amount !== undefined && { amount: options.amount }),
         // Take the organizer's share back from their account, and return the
         // platform fee, so the whole refund doesn't come out of the platform.
         ...(options.reverseTransfer && { reverse_transfer: true, refund_application_fee: true }),
       },
-      { idempotencyKey: `refund-${intentId}` },
+      { idempotencyKey: options.key ? `refund-${intentId}-${options.key}` : `refund-${intentId}` },
     );
   }
 

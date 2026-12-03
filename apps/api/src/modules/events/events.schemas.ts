@@ -15,19 +15,28 @@ export function isValidCurrency(code: string): boolean {
 const instant = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 const optionalInstant = instant.nullable().optional();
 
-export const tierSchema = z.object({
-  id: sectionIdSchema,
-  name: singleLine(1, 60),
-  description: z
-    .string()
-    .trim()
-    .max(200)
-    .transform((v) => v || undefined)
-    .optional(),
-  /** Minor units (cents). Up to 100 million keeps sums safely inside a double. */
-  price: z.number().int().min(0).max(100_000_000),
-  sectionIds: z.array(sectionIdSchema).max(100),
-});
+export const tierSchema = z
+  .object({
+    id: sectionIdSchema,
+    name: singleLine(1, 60),
+    description: z
+      .string()
+      .trim()
+      .max(200)
+      .transform((v) => v || undefined)
+      .optional(),
+    /** Minor units (cents). Up to 100 million keeps sums safely inside a double. */
+    price: z.number().int().min(0).max(100_000_000),
+    sectionIds: z.array(sectionIdSchema).max(100),
+    earlyBird: z
+      .object({ price: z.number().int().min(0).max(100_000_000), endsAt: instant })
+      .nullable()
+      .optional(),
+  })
+  .refine((t) => !t.earlyBird || t.earlyBird.price < t.price, {
+    path: ['earlyBird', 'price'],
+    message: 'must be lower than the regular price',
+  });
 
 const details = {
   title: singleLine(1, 120),
@@ -44,6 +53,16 @@ const details = {
     .refine(isValidCurrency, 'use a three-letter currency code, e.g. LKR'),
   maxTicketsPerOrder: z.number().int().min(1).max(50),
   tiers: z.array(tierSchema).max(20),
+  /** Per paid ticket, in minor units. */
+  bookingFee: z.number().int().min(0).max(10_000_000),
+  tax: z
+    .object({
+      name: singleLine(1, 30),
+      /** Basis points: 1500 = 15%. Up to 50%. */
+      rateBps: z.number().int().min(1).max(5000),
+      inclusive: z.boolean(),
+    })
+    .nullable(),
 };
 
 export const createEventSchema = z.object({
@@ -58,6 +77,8 @@ export const createEventSchema = z.object({
   currency: details.currency,
   maxTicketsPerOrder: details.maxTicketsPerOrder.default(10),
   tiers: details.tiers.default([]),
+  bookingFee: details.bookingFee.default(0),
+  tax: details.tax.default(null),
 });
 
 export const updateEventSchema = z

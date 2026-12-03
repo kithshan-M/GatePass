@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { AppError, ConflictError, NotFoundError } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
-import { OrderModel } from '../orders/order.model.js';
+import { NET_AMOUNT, OrderModel, REFUNDED_AMOUNT } from '../orders/order.model.js';
 import { OrganizationModel } from '../orgs/organization.model.js';
 import type { PaymentProvider } from '../payments/provider.js';
 import type { PayoutAccountStatus } from '../payments/payouts.js';
@@ -234,11 +234,17 @@ export class PayoutsService {
           _id: '$currency',
           orders: { $sum: 1 },
           gross: { $sum: '$total' },
-          refunded: { $sum: { $cond: [{ $eq: ['$status', 'refunded'] }, '$total', 0] } },
-          // Refunds return the platform fee, so only paid orders keep one.
+          refunded: { $sum: REFUNDED_AMOUNT },
+          // Refunds return the platform fee in proportion, so a fee is kept on
+          // what wasn't refunded.
           fees: {
             $sum: {
-              $cond: [{ $eq: ['$status', 'paid'] }, { $ifNull: ['$payment.platformFee', 0] }, 0],
+              $floor: {
+                $multiply: [
+                  { $ifNull: ['$payment.platformFee', 0] },
+                  { $divide: [NET_AMOUNT, '$total'] },
+                ],
+              },
             },
           },
           // Paid before payouts were set up: the platform holds this money.
@@ -246,7 +252,7 @@ export class PayoutsService {
             $sum: {
               $cond: [
                 { $and: [{ $eq: ['$status', 'paid'] }, { $not: ['$payment.destination'] }] },
-                '$total',
+                NET_AMOUNT,
                 0,
               ],
             },

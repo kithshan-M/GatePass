@@ -127,8 +127,8 @@ export class InlineJobs implements OrderJobs, TicketJobs, AccountJobs {
     this.eventRefunds.push({ orgId, eventId });
   }
 
-  async emailRefund(orderId: string) {
-    await this.tickets!.emailRefund(orderId);
+  async emailRefund(orderId: string, refundId?: string) {
+    await this.tickets!.emailRefund(orderId, refundId);
   }
 
   async sendAccountEmail(mail: Mail) {

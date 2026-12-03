@@ -70,11 +70,23 @@ export class SimulatedProvider implements PaymentProvider {
     return 'canceled' as const;
   }
 
-  async refund(intentId: string, options: { reverseTransfer?: boolean } = {}) {
-    await this.redis.hset(this.key(intentId), {
-      refunded: '1',
-      reverseTransfer: options.reverseTransfer ? '1' : '0',
-    });
+  async refund(
+    intentId: string,
+    options: { reverseTransfer?: boolean; amount?: number; key?: string } = {},
+  ) {
+    const key = this.key(intentId);
+    if (options.amount !== undefined) {
+      // Like Stripe's idempotency key: the same partial refund only counts once.
+      const first = await this.redis.hsetnx(
+        key,
+        `refund:${options.key ?? 'partial'}`,
+        options.amount,
+      );
+      if (first) await this.redis.hincrby(key, 'refundedAmount', options.amount);
+    } else {
+      await this.redis.hset(key, 'refunded', '1');
+    }
+    await this.redis.hset(key, 'reverseTransfer', options.reverseTransfer ? '1' : '0');
   }
 
   /** What was recorded for an intent (tests check transfers and refunds with it). */

@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { Schema, Types, model, type HydratedDocument } from 'mongoose';
 import { tenantScoped } from '../../lib/tenantScope.js';
+import { allocate, type Pricing } from './pricing.js';
 
 /**
  *   pending_payment ──paid──▶ paid ──organizer refund or event cancelled──▶ refunded
@@ -90,8 +91,27 @@ export interface Order {
   ticketsIssuedAt: Date | null;
   /** When the tickets email was first sent. */
   ticketsEmailedAt: Date | null;
+  /** How the total was built (see pricing.ts). Missing on orders from before it existed. */
+  pricing?: Omit<Pricing, 'total' | 'shares'>;
+  /** Each ticket's share of the total, so partial refunds return exactly that. */
+  shares?: { lineKey: string; amount: number }[];
+  /** The promo code used. `released` once an unpaid order gave its use back. */
+  promo?: { promoId: Types.ObjectId; code: string; released: boolean } | null;
+  /** Every refund, partial or full, in order. */
+  refunds?: OrderRefund[];
+  /** Sum of `refunds`. Equals `total` once the order is fully refunded. */
+  refundedAmount?: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface OrderRefund {
+  /** Stable for a given set of tickets, so a retried refund can't pay out twice. */
+  id: string;
+  amount: number;
+  lineKeys: string[];
+  reason: string;
+  createdAt: Date;
 }
 
 const orderSchema = new Schema<Order>(
@@ -128,6 +148,21 @@ const orderSchema = new Schema<Order>(
     refundClaimedAt: { type: Date, default: null },
     ticketsIssuedAt: { type: Date, default: null },
     ticketsEmailedAt: { type: Date, default: null },
+    pricing: { type: Schema.Types.Mixed },
+    shares: { type: Schema.Types.Mixed },
+    promo: {
+      type: new Schema(
+        {
+          promoId: { type: Schema.Types.ObjectId, required: true },
+          code: { type: String, required: true },
+          released: { type: Boolean, default: false },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    refunds: { type: Schema.Types.Mixed, default: [] },
+    refundedAmount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 );
@@ -161,6 +196,16 @@ export function toOrder(o: Order & { _id: Types.ObjectId }) {
     ticketCount: o.ticketCount,
     total: o.total,
     currency: o.currency,
+    pricing: o.pricing ?? legacyPricing(o.total),
+    promoCode: o.promo?.code ?? null,
+    refundedAmount: o.refundedAmount ?? (o.status === 'refunded' ? o.total : 0),
+    refunds: (o.refunds ?? []).map((r) => ({
+      id: r.id,
+      amount: r.amount,
+      tickets: r.lineKeys.length,
+      reason: r.reason,
+      createdAt: r.createdAt,
+    })),
     payment: {
       provider: o.payment.provider,
       ...(o.status === 'pending_payment' && o.payment.clientSecret
@@ -177,4 +222,52 @@ export function toOrder(o: Order & { _id: Types.ObjectId }) {
     ticketsEmailedAt: o.ticketsEmailedAt ?? null,
     createdAt: o.createdAt,
   };
+}
+
+/**
+ * Aggregation expressions for money: how much of an order was refunded
+ * (partial refunds, or all of it), and what's left.
+ */
+export const REFUNDED_AMOUNT = {
+  $cond: [{ $eq: ['$status', 'refunded'] }, '$total', { $ifNull: ['$refundedAmount', 0] }],
+};
+export const NET_AMOUNT = { $subtract: ['$total', REFUNDED_AMOUNT] };
+
+/** Orders from before price breakdowns: the total was just the ticket prices. */
+function legacyPricing(total: number): Omit<Pricing, 'total' | 'shares'> {
+  return {
+    subtotal: total,
+    discount: 0,
+    fees: 0,
+    tax: 0,
+    taxInclusive: false,
+    taxName: null,
+    taxRateBps: 0,
+  };
+}
+
+/**
+ * One line per ticket the order will issue, keyed as tickets are
+ * ("seat:front/A-1", "standing:pit:2"), with each ticket's price.
+ */
+export function orderLines(items: OrderItem[]): { lineKey: string; price: number }[] {
+  return items.flatMap((item) =>
+    item.kind === 'seat'
+      ? [{ lineKey: `seat:${item.seatId}`, price: item.price }]
+      : Array.from({ length: item.quantity }, (_, i) => ({
+          lineKey: `standing:${item.sectionId}:${i + 1}`,
+          price: item.unitPrice,
+        })),
+  );
+}
+
+/** Each ticket's share of the total (worked out from prices for older orders). */
+export function orderShares(o: Pick<Order, 'items' | 'total' | 'shares'>) {
+  if (o.shares && o.shares.length > 0) return o.shares;
+  const lines = orderLines(o.items);
+  const amounts = allocate(
+    o.total,
+    lines.map((l) => l.price),
+  );
+  return lines.map((l, i) => ({ lineKey: l.lineKey, amount: amounts[i]! }));
 }

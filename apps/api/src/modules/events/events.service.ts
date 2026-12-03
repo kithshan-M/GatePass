@@ -28,7 +28,7 @@ export interface CreateEventInput {
 }
 
 /** Fields that are frozen once tickets can be sold. */
-const LOCKED_AFTER_PUBLISH = ['tiers', 'currency'] as const;
+const LOCKED_AFTER_PUBLISH = ['tiers', 'currency', 'bookingFee', 'tax'] as const;
 
 const CHANGED_WHILE_EDITING =
   'This event was changed by someone else while you were editing. Reload and try again.';
@@ -113,7 +113,7 @@ export class EventsService {
       const locked = LOCKED_AFTER_PUBLISH.filter((field) => input[field] !== undefined);
       if (locked.length > 0) {
         throw new ConflictError(
-          `Ticket tiers and currency cannot change after publishing (${locked.join(', ')})`,
+          `Prices, fees, tax and currency cannot change after publishing (${locked.join(', ')})`,
           { fields: locked },
         );
       }

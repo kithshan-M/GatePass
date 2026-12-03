@@ -117,6 +117,7 @@ const orderPage: OrganizerOrderPage = {
       paidAt: '2026-12-03T10:00:00.000Z',
       refundedAt: null,
       refundReason: null,
+      refundedAmount: 0,
     },
     {
       id: 'o2',
@@ -131,6 +132,7 @@ const orderPage: OrganizerOrderPage = {
       paidAt: '2026-12-03T09:00:00.000Z',
       refundedAt: null,
       refundReason: null,
+      refundedAmount: 0,
     },
   ],
   page: 1,
@@ -183,9 +185,26 @@ describe('EventReportPage', () => {
     ).toBe('/api/v1/orgs/o1/events/e1/attendees.csv');
   });
 
-  it('refunds an order after asking why, and blocks orders with used tickets', async () => {
+  it('refunds a whole order, with a reason for the buyer', async () => {
     const refunds: unknown[] = [];
     renderAt('/orgs/o1/events/e1/report', 'owner', (url, init) => {
+      if (url === '/api/v1/orgs/o1/orders/o1')
+        return json(200, {
+          order: { id: 'o1' },
+          tickets: [
+            {
+              id: 't1',
+              code: 'T-T1AAAAAAAA',
+              label: 'Front · Row A, Seat 1',
+              tierName: 'Front',
+              status: 'valid',
+              checkedInAt: null,
+              amount: 5000,
+              refunded: false,
+              refundable: true,
+            },
+          ],
+        });
       if (url === '/api/v1/orgs/o1/orders/o1/refund') {
         refunds.push(JSON.parse(init!.body as string));
         return json(200, { order: { id: 'o1', status: 'refunded' } });
@@ -193,19 +212,102 @@ describe('EventReportPage', () => {
       return null;
     });
     await screen.findByText('Bob Silva');
-    const [bobRefund, aliceRefund] = screen.getAllByRole('button', { name: 'Refund' });
-    expect((aliceRefund as HTMLButtonElement).disabled).toBe(true);
-
-    vi.spyOn(window, 'prompt').mockReturnValueOnce(null);
-    fireEvent.click(bobRefund!);
-    expect(refunds).toEqual([]);
-
-    vi.spyOn(window, 'prompt').mockReturnValueOnce('  Duplicate order ');
-    fireEvent.click(bobRefund!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Refund…' })[0]!);
+    const submit = await screen.findByRole('button', { name: 'Refund $50' });
+    // No reason yet: nothing to send.
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Reason (sent to the buyer)'), {
+      target: { value: '  Duplicate order ' },
+    });
+    fireEvent.click(submit);
     expect(
-      await screen.findByText('Refunded GP-BOB12345. The buyer has been emailed.'),
+      await screen.findByText(
+        'Refunded $50 for 1 ticket of GP-BOB12345. The buyer has been emailed.',
+      ),
     ).toBeTruthy();
+    // Everything left: no ticket list, so the order closes as refunded.
     expect(refunds).toEqual([{ reason: 'Duplicate order' }]);
+  });
+
+  it('refunds chosen tickets only, never ones already used', async () => {
+    const refunds: unknown[] = [];
+    renderAt('/orgs/o1/events/e1/report', 'owner', (url, init) => {
+      if (url === '/api/v1/orgs/o1/orders/o2')
+        return json(200, {
+          order: { id: 'o2' },
+          tickets: [
+            {
+              id: 't1',
+              code: 'T-T1AAAAAAAA',
+              label: 'Front · Row B, Seat 1',
+              tierName: 'Front',
+              status: 'valid',
+              checkedInAt: '2026-12-20T19:00:00Z',
+              amount: 3500,
+              refunded: false,
+              refundable: false,
+            },
+            {
+              id: 't2',
+              code: 'T-T2AAAAAAAA',
+              label: 'Front · Row B, Seat 2',
+              tierName: 'Front',
+              status: 'valid',
+              checkedInAt: '2026-12-20T19:00:00Z',
+              amount: 3500,
+              refunded: false,
+              refundable: false,
+            },
+            {
+              id: 't3',
+              code: 'T-T3AAAAAAAA',
+              label: 'Front · Row B, Seat 3',
+              tierName: 'Front',
+              status: 'valid',
+              checkedInAt: null,
+              amount: 3500,
+              refunded: false,
+              refundable: true,
+            },
+            {
+              id: 't4',
+              code: 'T-T4AAAAAAAA',
+              label: 'Front · Row B, Seat 4',
+              tierName: 'Front',
+              status: 'valid',
+              checkedInAt: null,
+              amount: 3500,
+              refunded: false,
+              refundable: true,
+            },
+          ],
+        });
+      if (url === '/api/v1/orgs/o1/orders/o2/refund') {
+        refunds.push(JSON.parse(init!.body as string));
+        return json(200, { order: { id: 'o2', status: 'paid' } });
+      }
+      return null;
+    });
+    await screen.findByText('Alice');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Refund…' })[1]!);
+    const used = (await screen.findByLabelText(/Row B, Seat 1/)) as HTMLInputElement;
+    expect(used.disabled).toBe(true);
+    expect(used.checked).toBe(false);
+    expect(screen.getAllByText(/used at the door/)).toHaveLength(2);
+
+    // Both refundable tickets start picked; keep only seat 3.
+    expect(screen.getByRole('button', { name: 'Refund $70' })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Row B, Seat 4/));
+    fireEvent.change(screen.getByLabelText('Reason (sent to the buyer)'), {
+      target: { value: 'Friend cannot come' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refund $35' }));
+    expect(
+      await screen.findByText(
+        'Refunded $35 for 1 ticket of GP-ALICE234. The buyer has been emailed.',
+      ),
+    ).toBeTruthy();
+    expect(refunds).toEqual([{ reason: 'Friend cannot come', ticketIds: ['t3'] }]);
   });
 
   it('is for admins only', async () => {

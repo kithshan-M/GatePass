@@ -270,6 +270,48 @@ Admins and owners get a **Reports** tab: every event's sales, revenue and check-
 | GET    | `/orgs/:orgId/events/:eventId/attendees.csv`           | admin+ | Valid tickets as CSV                        |
 | POST   | `/orgs/:orgId/orders/:orderId/refund`                  | admin+ | Refund an order in full (`reason` required) |
 
+### Pricing, promo codes and partial refunds
+
+**How an order is priced** ([pricing.ts](apps/api/src/modules/orders/pricing.ts)), frozen at checkout and shown to the buyer before they pay:
+
+```
+  ticket prices      each ticket's tier price, or its early-bird price until the cutoff
+− discount           promo code; on ticket prices only, never below zero
++ booking fees       per paid ticket, set per event (the organizer's money)
+= taxable amount
++ tax                set per event (name and rate); only added when prices exclude it
+= total
+```
+
+The total is split across the tickets, so each ticket knows exactly what it cost (fees, discount and tax included), and the shares always add up to the total.
+
+- **Early bird:** a tier can have a lower price until a cutoff, which must be before the event starts. The catalog, event page and seat picker show the current price, with the regular one struck through.
+- **Booking fee and tax** are set with the tiers, in the event's Tickets section. Like prices, they lock once the event is published.
+- **Promo codes** (Organization → **Promo codes**, admins and owners):
+  - **Discount:** a percentage, or a fixed amount in one currency.
+  - **Scope and limits:** every event or chosen ones, an optional maximum number of uses, and optional start and end dates.
+  - **For buyers:** they apply a code before checkout and see the new total straight away. Codes that don't work say why: not valid, expired, used up, or not for this event.
+  - **Counting uses:** a use is taken atomically at checkout, so a "first 100" code can't go over, and given back if the order expires, is cancelled or fails.
+  - **Changing codes:** used codes can be switched off but not deleted.
+  - **Rate limit:** quotes are limited per user, so codes can't be guessed by brute force.
+- **Partial refunds:** in the event report, **Refund…** lists the order's tickets with what each returns. Tickets already used at the door, or already refunded, can't be picked.
+  - Refunded tickets are voided and go back on sale, and the buyer is emailed the amount.
+  - The order stays paid until its last ticket is refunded.
+  - With Stripe, the refunded share and the matching part of the platform fee come back out of the organizer's account.
+  - Each refund's id depends on its tickets, so a retried refund reuses the payment provider's idempotency key and can't pay out twice.
+- **Reports and earnings** count revenue after refunds, partial ones included.
+
+| Method | Path                                  | Who       | What                                                     |
+| ------ | ------------------------------------- | --------- | -------------------------------------------------------- |
+| GET    | `/events/:eventId/quote?promoCode=`   | signed in | What your held seats cost: discount, fees, tax, total    |
+| POST   | `/events/:eventId/checkout`           | verified  | As before, with an optional `{ "promoCode": "EARLY10" }` |
+| GET    | `/orgs/:orgId/promo-codes`            | admin+    | Every code, with its uses                                |
+| POST   | `/orgs/:orgId/promo-codes`            | admin+    | Create a code (`percentBps`, or `amount` + `currency`)   |
+| PATCH  | `/orgs/:orgId/promo-codes/:promoId`   | admin+    | Change limits, dates or events, or switch it off/on      |
+| DELETE | `/orgs/:orgId/promo-codes/:promoId`   | admin+    | Delete a code that was never used                        |
+| GET    | `/orgs/:orgId/orders/:orderId`        | admin+    | An order's tickets with each one's refundable amount     |
+| POST   | `/orgs/:orgId/orders/:orderId/refund` | admin+    | Refund `ticketIds`, or everything not yet refunded       |
+
 ### Organizer payouts
 
 Each organization connects a payout account (Organization → **Payouts**), and the money from its ticket sales goes there.
@@ -312,6 +354,7 @@ Limits are counted in Redis (a sliding window per key), so they hold across ever
 | Resend verification email         | 5 / hour                        | user                                                                    |
 | Password and email changes        | 10 / 15 min                     | user                                                                    |
 | Payout set-up and dashboard links | 20 / 15 min                     | user                                                                    |
+| Price quotes (promo code checks)  | 60 / 15 min                     | user                                                                    |
 
 Set `RATE_LIMITS=false` to turn them off (load tests do, since they register thousands of buyers from one address). Behind a reverse proxy the client address comes from `X-Forwarded-For`: `TRUST_PROXY` is the number of proxies in front of the API (`1` for the bundled nginx). Set it too high and clients can fake their address to dodge the limits.
 

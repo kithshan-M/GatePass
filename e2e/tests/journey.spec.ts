@@ -22,9 +22,12 @@ const PASSWORD = 'correct-horse-battery';
 const TITLE = `E2E Jazz Night ${run}`;
 
 /** Collects browser errors, including CSP violations, for the final assertion. */
-function watchErrors(page: Page, errors: string[]) {
+function watchErrors(page: Page, errors: string[], expected: RegExp[] = []) {
   page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`[console] ${msg.text()}`);
+    if (msg.type() !== 'error') return;
+    // Browsers log every 4xx response; a test may expect a specific one.
+    if (expected.some((re) => re.test(msg.location().url))) return;
+    errors.push(`[console] ${msg.text()}`);
   });
   page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}`));
 }
@@ -128,11 +131,19 @@ test('organizer publishes, buyer books and pays, staff check the ticket in', asy
     })
   ).event.id;
   await api(org, 'post', `/orgs/${orgId}/events/${eventId}/publish`);
+  // 10% off for this run's buyer.
+  await api(org, 'post', `/orgs/${orgId}/promo-codes`, {
+    code: `E2E${run}`,
+    kind: 'percent',
+    percentBps: 1000,
+    maxUses: 1,
+  });
 
   // --- Buyer: register, find the event, pick a seat (UI) -----------------------------
   const buyerContext = await browser.newContext();
   const buyer = await buyerContext.newPage();
-  watchErrors(buyer, errors);
+  // The deliberately wrong promo code is answered with a 422.
+  watchErrors(buyer, errors, [/\/quote\?promoCode=nope$/]);
   await buyer.goto('/register');
   await buyer.getByLabel('Name').fill('Bea Buyer');
   await buyer.getByLabel('Email').fill(`buyer-${run}@example.com`);
@@ -170,10 +181,19 @@ test('organizer publishes, buyer books and pays, staff check the ticket in', asy
   await expect(buyer.getByText('Front · Row A, Seat 1')).toBeVisible();
   await expect(viewerSeat).toHaveClass(/status--held/); // pushed live over the socket
 
+  // --- A promo code: rejected when wrong, then applied before checkout ------------------
+  await buyer.getByLabel('Promo code').fill('nope');
+  await buyer.getByRole('button', { name: 'Apply' }).click();
+  await expect(buyer.getByText("That promo code isn't valid")).toBeVisible();
+  await buyer.getByLabel('Promo code').fill(`e2e${run}`);
+  await buyer.getByRole('button', { name: 'Apply' }).click();
+  await expect(buyer.getByText(`Discount (E2E${run.toUpperCase()})`)).toBeVisible();
+  await expect(buyer.locator('.price-breakdown')).toContainText('Total$45');
+
   // --- Checkout and pay (simulated provider in the test stack) -----------------------
   await buyer.getByRole('button', { name: 'Continue to checkout' }).click();
   await expect(buyer.getByRole('heading', { name: 'Checkout' })).toBeVisible();
-  await buyer.getByRole('button', { name: /^Pay \$50(\.00)? \(simulated\)$/ }).click();
+  await buyer.getByRole('button', { name: /^Pay \$45(\.00)? \(simulated\)$/ }).click();
   await expect(buyer.getByRole('heading', { name: "You're going!" })).toBeVisible();
   await expect(viewerSeat).toHaveClass(/status--sold/);
 

@@ -35,7 +35,16 @@ export interface PaymentProvider {
    * `reverseTransfer`, the organizer's share is pulled back from their
    * account and the platform fee is returned, so the buyer gets everything back.
    */
-  refund(intentId: string, options?: { reverseTransfer?: boolean }): Promise<void>;
+  refund(
+    intentId: string,
+    options?: {
+      reverseTransfer?: boolean;
+      /** Part of the payment, in minor units; the rest of it when omitted. */
+      amount?: number;
+      /** Distinguishes this partial refund from others of the same payment (idempotency). */
+      key?: string;
+    },
+  ): Promise<void>;
 
   /**
    * Verifies a webhook's signature and extracts what we care about. Throws if

@@ -111,7 +111,7 @@ describe('TierEditor', () => {
     fireEvent.click(within(second!).getByRole('button', { name: /Lawn/ }));
     fireEvent.change(screen.getAllByLabelText('Price (USD)')[1]!, { target: { value: '10' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save tiers' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save tickets' }));
     await screen.findByText('Saved.');
 
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
@@ -127,8 +127,51 @@ describe('TierEditor', () => {
     render(<TierEditor event={event} orgId="o1" editable onSaved={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: '+ Add tier' }));
     fireEvent.change(screen.getByLabelText('Price (USD)'), { target: { value: '12.345' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save tiers' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save tickets' }));
     expect(screen.getByRole('alert').textContent).toMatch(/valid price/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('saves an early-bird price, a booking fee and tax with the tiers', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => json(200, { event }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<TierEditor event={event} orgId="o1" editable onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Add tier' }));
+    fireEvent.change(screen.getByLabelText('Price (USD)'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Early-bird price (optional)'), {
+      target: { value: '35' },
+    });
+    fireEvent.change(screen.getByLabelText('Early bird ends'), {
+      target: { value: '2027-01-10T18:00' },
+    });
+    fireEvent.change(screen.getByLabelText('Booking fee per ticket (USD)'), {
+      target: { value: '2.50' },
+    });
+    fireEvent.change(screen.getByLabelText('Tax rate % (optional)'), { target: { value: '7.5' } });
+    fireEvent.change(screen.getByLabelText('Tax name'), { target: { value: 'Sales tax' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save tickets' }));
+    await screen.findByText('Saved.');
+
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
+    expect(body.tiers[0].earlyBird).toEqual({
+      price: 3500,
+      endsAt: expect.stringMatching(/^2027-01-1[01]T/),
+    });
+    expect(body.bookingFee).toBe(250);
+    expect(body.tax).toEqual({ name: 'Sales tax', rateBps: 750, inclusive: false });
+  });
+
+  it('needs both an early-bird price and its end', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    render(<TierEditor event={event} orgId="o1" editable onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Add tier' }));
+    fireEvent.change(screen.getByLabelText('Price (USD)'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Early-bird price (optional)'), {
+      target: { value: '35' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save tickets' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/early-bird price and when it ends/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -12,10 +12,20 @@ const idempotencyKey = z
 const eventParams = z.object({ eventId: objectId });
 const orderParams = z.object({ orderId: objectId });
 const simulateBody = z.object({ outcome: z.enum(['succeed', 'decline']) });
+const promoCode = z
+  .string()
+  .trim()
+  .max(30)
+  .optional()
+  .transform((c) => c || undefined);
+const checkoutBody = z.object({ promoCode }).default({ promoCode: undefined });
+const quoteQuery = z.object({ promoCode });
 
 /**
  * Mounted at /api/v1.
- *   POST /events/:eventId/checkout   start paying for your held seats (Idempotency-Key header)
+ *   GET  /events/:eventId/quote      what your held seats cost: fees, tax, optional ?promoCode=
+ *   POST /events/:eventId/checkout   start paying for your held seats (Idempotency-Key header;
+ *                                    optional { promoCode })
  *   GET  /orders                     your orders
  *   GET  /orders/:orderId            one order (checks the payment if still pending)
  *   POST /orders/:orderId/cancel     abandon an unpaid order
@@ -33,13 +43,20 @@ export function ordersRouter(
     res.json({ provider: provider.name, publishableKey: provider.publishableKey });
   });
 
+  router.get('/events/:eventId/quote', authenticate, async (req, res) => {
+    const { eventId } = eventParams.parse(req.params);
+    const query = quoteQuery.parse(req.query);
+    res.json({ quote: await orders.quote(eventId, req.auth!.userId, query.promoCode) });
+  });
+
   router.post('/events/:eventId/checkout', authenticate, async (req, res) => {
     const { eventId } = eventParams.parse(req.params);
     const parsedKey = idempotencyKey.safeParse(req.get('idempotency-key'));
     if (!parsedKey.success) throw new BadRequestError(parsedKey.error.issues[0]!.message);
-    res
-      .status(201)
-      .json({ order: await orders.checkout(eventId, req.auth!.userId, parsedKey.data) });
+    const body = checkoutBody.parse(req.body ?? {});
+    res.status(201).json({
+      order: await orders.checkout(eventId, req.auth!.userId, parsedKey.data, body.promoCode),
+    });
   });
 
   router.get('/orders', authenticate, async (req, res) => {

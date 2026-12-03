@@ -30,6 +30,8 @@ export const RULES = {
   verifyResend: { name: 'verify-resend-user', limit: 5, windowMs: 60 * MINUTE, key: byUser },
   accountChange: { name: 'account-change-user', limit: 10, windowMs: 15 * MINUTE, key: byUser },
   payoutLinks: { name: 'payout-links-user', limit: 20, windowMs: 15 * MINUTE, key: byUser },
+  // Each quote can test a promo code: enough to try a few, not to guess them.
+  quote: { name: 'quote-user', limit: 60, windowMs: 15 * MINUTE, key: byUser },
 } satisfies Record<string, RateLimitRule>;
 
 /**
@@ -63,6 +65,7 @@ export function applyRateLimits(
   api.get(['/events', '/events/:eventId/seats'], limit(RULES.catalog));
   api.use('/events/:eventId/hold', limit(RULES.holds));
   api.post('/events/:eventId/checkout', limit(RULES.checkout));
+  api.get('/events/:eventId/quote', limit(RULES.quote));
   api.post('/orders/:orderId/simulate', limit(RULES.payments));
   api.post('/orgs/:orgId/events/:eventId/check-in/scan', limit(RULES.scan));
 }

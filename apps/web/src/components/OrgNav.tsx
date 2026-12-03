@@ -13,6 +13,7 @@ export function OrgNav({ orgId, orgName, role }: { orgId: string; orgName: strin
       {(role === 'owner' || role === 'admin') && (
         <>
           <NavLink to={`/orgs/${orgId}/reports`}>Reports</NavLink>
+          <NavLink to={`/orgs/${orgId}/promo-codes`}>Promo codes</NavLink>
           <NavLink to={`/orgs/${orgId}/payouts`}>Payouts</NavLink>
         </>
       )}

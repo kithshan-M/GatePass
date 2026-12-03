@@ -15,6 +15,8 @@ import type { EventsService } from '../events/events.service.js';
 import type { OrdersService } from '../orders/orders.service.js';
 import { reportsRouter } from '../reports/reports.routes.js';
 import { payoutsRouter } from '../payouts/payouts.routes.js';
+import { promosRouter } from '../promos/promos.routes.js';
+import { PromosService } from '../promos/promos.service.js';
 import type { PayoutsService } from '../payouts/payouts.service.js';
 import type { ReportsService } from '../reports/reports.service.js';
 import { venuesRouter } from '../venues/venues.routes.js';
@@ -47,6 +49,7 @@ export function orgsRouter(
   // Reports, order lists and refunds (admins), also ahead of the /events mount.
   router.use(reportsRouter(deps.reports, deps.orders));
   router.use(payoutsRouter(deps.payouts));
+  router.use(promosRouter(new PromosService()));
 
   router.post('/', async (req, res) => {
     const input = createOrgSchema.parse(req.body);

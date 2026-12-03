@@ -1693,3 +1693,92 @@ textarea:disabled {
 .table-scroll {
   overflow-x: auto;
 }
+
+/* ---------- Prices ---------- */
+
+.price-breakdown {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.price-breakdown dt {
+  color: var(--muted);
+}
+
+.price-breakdown dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-breakdown .price-breakdown__total {
+  color: var(--fg);
+  font-weight: 700;
+  border-top: 1px solid var(--border);
+  padding-top: 0.4rem;
+}
+
+.price-breakdown .price-breakdown__note {
+  grid-column: 1 / -1;
+  text-align: right;
+}
+
+.promo-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.promo-form .field {
+  margin: 0;
+  flex: 1 1 8rem;
+}
+
+.was-price {
+  color: var(--muted);
+  text-decoration: line-through;
+  margin-right: 0.35rem;
+}
+
+.early-bird {
+  color: var(--success);
+  font-size: 0.85rem;
+}
+
+/* ---------- Refunds ---------- */
+
+.refund-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin: 0 0 1rem;
+  background: var(--surface);
+}
+
+.refund-panel h4 {
+  margin: 0 0 0.75rem;
+}
+
+.refund-tickets {
+  border: none;
+  padding: 0;
+  margin: 0 0 1rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.refund-list ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.fees-fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}

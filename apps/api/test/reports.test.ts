@@ -143,6 +143,7 @@ describe('event report', () => {
       capacity: 20,
       checkedIn: 1,
       refundedOrders: 0,
+      partlyRefundedOrders: 0,
       refundedAmount: 0,
     });
     expect(res.body.tiers).toEqual([
