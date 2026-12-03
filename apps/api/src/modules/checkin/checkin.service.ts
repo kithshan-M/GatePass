@@ -140,7 +140,7 @@ export class CheckInService {
   async undo(actor: Actor, eventId: string, ticketId: string) {
     const ticket = await TicketModel.findOneAndUpdate(
       { orgId: actor.orgId, _id: ticketId, eventId, checkedInAt: { $ne: null } },
-      { $set: { checkedInAt: null, checkedInBy: null } },
+      { $set: { checkedInAt: null, checkedInBy: null, checkInClientId: null } },
       { returnDocument: 'after' },
     ).lean();
     if (!ticket) throw new NotFoundError('No checked-in ticket with that id for this event');
@@ -328,7 +328,13 @@ export class CheckInService {
       ? null
       : await TicketModel.findOneAndUpdate(
           { orgId: actor.orgId, _id: input.ticketId, eventId, status: 'valid', checkedInAt: null },
-          { $set: { checkedInAt: at, checkedInBy: new Types.ObjectId(actor.userId) } },
+          {
+            $set: {
+              checkedInAt: at,
+              checkedInBy: new Types.ObjectId(actor.userId),
+              checkInClientId: input.clientId,
+            },
+          },
           { returnDocument: 'after' },
         ).lean();
     let result: ScanResult;
@@ -339,8 +345,8 @@ export class CheckInService {
       if (!ticket) result = 'not_found';
       else if (ticket.eventId.toString() !== eventId) result = 'wrong_event';
       else if (ticket.status === 'void' || staleCode) result = 'void';
-      // Our own earlier attempt that admitted the ticket but didn't record the scan.
-      else if (ticket.checkedInAt?.getTime() === at.getTime()) result = 'admitted';
+      // This very scan, retried: it admitted the ticket but its record wasn't saved.
+      else if (ticket.checkInClientId === input.clientId) result = 'admitted';
       else result = 'already_checked_in';
     }
     const conflict = input.admitted && result !== 'admitted';

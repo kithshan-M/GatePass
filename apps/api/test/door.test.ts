@@ -6,6 +6,7 @@ import type { SimulatedProvider } from '../src/modules/payments/simulated.js';
 import { TicketModel } from '../src/modules/tickets/ticket.model.js';
 import { qrFingerprint } from '../src/modules/tickets/ticketToken.js';
 import { TransferModel } from '../src/modules/transfers/transfer.model.js';
+import { ScanModel } from '../src/modules/checkin/scan.model.js';
 import { buildTestApp, signUp } from './helpers.js';
 import { buildServices, requireRedis } from './redis.js';
 
@@ -76,8 +77,11 @@ async function setup() {
 const mailsTo = (services: ReturnType<typeof buildServices>, to: string) =>
   services.mailer.sent.filter((m) => m.to === to);
 function claimToken(services: ReturnType<typeof buildServices>, to: string) {
-  const mail = mailsTo(services, to).at(-1);
-  const match = mail?.text.match(/claim-ticket#token=([A-Za-z0-9_-]+)/);
+  // The newest email with a claim link (sign-up emails may have arrived since).
+  const match = mailsTo(services, to)
+    .map((m) => m.text.match(/claim-ticket#token=([A-Za-z0-9_-]+)/))
+    .filter(Boolean)
+    .at(-1);
   if (!match) throw new Error(`no transfer email to ${to}`);
   return match[1]!;
 }
@@ -239,6 +243,23 @@ describe('offline check-in', () => {
     expect(typed.body.results[0].result).toBe('admitted');
   });
 
+  it('a retried sync whose record was lost still counts as the admission, not a conflict', async () => {
+    const { owner, orgId, eventId, tickets } = await setup();
+    const scanA = {
+      clientId: randomUUID(),
+      ticketId: tickets[0]!.id,
+      scannedAt: new Date().toISOString(),
+      admitted: true,
+    };
+    const sync = () =>
+      owner.post(`/api/v1/orgs/${orgId}/events/${eventId}/check-in/sync`).send({ scans: [scanA] });
+    await sync();
+    // As if the server crashed after admitting the ticket but before saving the scan.
+    await ScanModel.deleteMany({ orgId, clientId: scanA.clientId });
+    const retried = await sync();
+    expect(retried.body.results[0]).toMatchObject({ result: 'admitted', conflict: false });
+  });
+
   it('refuses a code from before a transfer, even when the device accepted it', async () => {
     const { services, app, owner, buyer, orgId, eventId, tickets } = await setup();
     const oldFingerprint = qrFingerprint(tickets[0]!.qr);
@@ -271,7 +292,8 @@ describe('offline check-in', () => {
     const { app, owner, orgId, eventId } = await setup();
     const { agent: outsider } = await signUp(app, 'out@example.com', 'Out');
     const url = `/api/v1/orgs/${orgId}/events/${eventId}/check-in`;
-    expect((await outsider.get(`${url}/door-list`)).status).toBe(403);
+    // Organizations you don't belong to are hidden, not just forbidden.
+    expect((await outsider.get(`${url}/door-list`)).status).toBe(404);
     const bad = await owner
       .post(`${url}/sync`)
       .send({ scans: [{ clientId: 'x', ticketId: 'nope' }] });

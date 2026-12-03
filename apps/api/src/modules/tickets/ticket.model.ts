@@ -42,6 +42,8 @@ export interface Ticket {
    * stop working. Missing on tickets from before it existed: that means 0.
    */
   qrVersion?: number;
+  /** For offline check-ins: the device's id for the scan that admitted it (exact retry detection). */
+  checkInClientId?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,6 +77,7 @@ const ticketSchema = new Schema<Ticket>(
     checkedInAt: { type: Date, default: null },
     checkedInBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     qrVersion: { type: Number, default: 0, min: 0 },
+    checkInClientId: { type: String, default: null },
   },
   { timestamps: true },
 );
