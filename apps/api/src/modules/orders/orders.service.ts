@@ -9,6 +9,8 @@ import type { HoldsService } from '../holds/holds.service.js';
 import type { PaymentEvent, PaymentProvider } from '../payments/provider.js';
 import { SimulatedProvider } from '../payments/simulated.js';
 import { TicketModel } from '../tickets/ticket.model.js';
+import { platformFee } from '../payments/payouts.js';
+import type { PayoutsService } from '../payouts/payouts.service.js';
 import {
   OrderModel,
   newReference,
@@ -55,6 +57,11 @@ export class OrdersService {
       graceSeconds: number;
       logger: Logger;
       metrics?: Pick<Metrics, 'orders'>;
+      /**
+       * Where organizers are paid. Without it (some tests) orders aren't
+       * routed to anyone and payouts are never required.
+       */
+      payouts?: Pick<PayoutsService, 'destination' | 'required' | 'feeBps'>;
     },
   ) {}
 
@@ -78,6 +85,20 @@ export class OrdersService {
 
     const hold = await holds.myHold(eventId, userId);
     if (hold.ticketCount === 0) throw new AppError(409, 'EMPTY_HOLD', 'Pick some seats first');
+
+    // Paid orders go to the organizer's payout account, which must be ready
+    // whenever real money moves.
+    const payouts = this.deps.payouts;
+    const destination =
+      hold.subtotal > 0 && payouts ? await payouts.destination(event.orgId.toString()) : null;
+    if (hold.subtotal > 0 && !destination && payouts?.required) {
+      throw new AppError(
+        409,
+        'PAYOUTS_NOT_READY',
+        "This organizer can't take payments right now. Please try again later.",
+      );
+    }
+    const fee = destination ? platformFee(hold.subtotal, payouts!.feeBps) : 0;
 
     // Starting a new checkout replaces any unpaid one for the same event.
     const pending = await OrderModel.find({
@@ -133,7 +154,10 @@ export class OrdersService {
           venue: `${event.venue.name}, ${event.venue.city}`,
           timezone: event.venue.timezone,
         },
-        payment: { provider: hold.subtotal === 0 ? 'none' : provider.name },
+        payment: {
+          provider: hold.subtotal === 0 ? 'none' : provider.name,
+          ...(destination && { destination, platformFee: fee }),
+        },
         idempotencyKey,
         expiresAt: new Date(expiresAt),
       });
@@ -160,6 +184,7 @@ export class OrdersService {
         orderId,
         description: `${event.title} (${created.reference})`,
         idempotencyKey: `order-${orderId}`,
+        ...(destination && { transfer: { destination, applicationFee: fee } }),
       });
       order = await OrderModel.findOneAndUpdate(
         { orgId: event.orgId, _id: created._id },
@@ -379,7 +404,10 @@ export class OrdersService {
 
     if (order.payment.intentId && order.total > 0) {
       try {
-        await this.deps.provider.refund(order.payment.intentId);
+        await this.deps.provider.refund(order.payment.intentId, {
+          // The organizer's share comes back out of their account.
+          reverseTransfer: Boolean(order.payment.destination),
+        });
       } catch (err) {
         await OrderModel.updateOne({ orgId, _id: orderId }, { $set: { refundClaimedAt: null } });
         this.deps.logger.error({ err, orderId }, 'Refund failed at the payment provider');
@@ -499,7 +527,9 @@ export class OrdersService {
     if (updated.modifiedCount === 1) this.deps.metrics?.orders.inc({ outcome: 'failed' });
     if (updated.modifiedCount === 0 || !order.payment.intentId) return;
     // Money was taken but no tickets can be issued: give it back.
-    await this.deps.provider.refund(order.payment.intentId);
+    await this.deps.provider.refund(order.payment.intentId, {
+      reverseTransfer: Boolean(order.payment.destination),
+    });
     await OrderModel.updateOne(
       { orgId: order.orgId, _id: order._id },
       { $set: { refundedAt: new Date() } },

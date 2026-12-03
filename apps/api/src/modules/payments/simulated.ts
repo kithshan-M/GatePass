@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type { IntentStatus, PaymentEvent, PaymentProvider } from './provider.js';
+import type { PayoutAccountStatus, PayoutAccounts } from './payouts.js';
 
 /**
  * A stand-in for Stripe so checkout works locally without an account. Takes
@@ -13,17 +14,25 @@ import type { IntentStatus, PaymentEvent, PaymentProvider } from './provider.js'
 export class SimulatedProvider implements PaymentProvider {
   readonly name = 'simulated' as const;
   readonly publishableKey = null;
+  readonly payouts: SimulatedPayoutAccounts;
 
   constructor(
     private readonly redis: Redis,
     private readonly prefix = 'gp:',
-  ) {}
+  ) {
+    this.payouts = new SimulatedPayoutAccounts(redis, prefix);
+  }
 
   private key(intentId: string) {
     return `${this.prefix}sim:intent:${intentId}`;
   }
 
-  async createIntent(input: { amount: number; orderId: string; idempotencyKey: string }) {
+  async createIntent(input: {
+    amount: number;
+    orderId: string;
+    idempotencyKey: string;
+    transfer?: { destination: string; applicationFee: number };
+  }) {
     const idemKey = `${this.prefix}sim:idem:${input.idempotencyKey}`;
     const existing = await this.redis.get(idemKey);
     if (existing) return JSON.parse(existing) as { id: string; clientSecret: string };
@@ -37,6 +46,10 @@ export class SimulatedProvider implements PaymentProvider {
         status: 'requires_payment',
         amount: input.amount,
         orderId: input.orderId,
+        ...(input.transfer && {
+          destination: input.transfer.destination,
+          applicationFee: input.transfer.applicationFee,
+        }),
       })
       .expire(this.key(id), week)
       .set(idemKey, JSON.stringify(intent), 'EX', week)
@@ -57,8 +70,16 @@ export class SimulatedProvider implements PaymentProvider {
     return 'canceled' as const;
   }
 
-  async refund(intentId: string) {
-    await this.redis.hset(this.key(intentId), 'refunded', '1');
+  async refund(intentId: string, options: { reverseTransfer?: boolean } = {}) {
+    await this.redis.hset(this.key(intentId), {
+      refunded: '1',
+      reverseTransfer: options.reverseTransfer ? '1' : '0',
+    });
+  }
+
+  /** What was recorded for an intent (tests check transfers and refunds with it). */
+  async inspect(intentId: string) {
+    return this.redis.hgetall(this.key(intentId));
   }
 
   async isRefunded(intentId: string) {
@@ -87,5 +108,79 @@ export class SimulatedProvider implements PaymentProvider {
     }
     await this.redis.hset(this.key(intentId), 'status', 'succeeded');
     return { id, type: 'succeeded', intentId };
+  }
+}
+
+/**
+ * Payout accounts without Stripe. Onboarding is a page in the web app with
+ * "complete" and "leave unfinished" buttons; there is no balance or payout
+ * history, because no money moves.
+ */
+export class SimulatedPayoutAccounts implements PayoutAccounts {
+  constructor(
+    private readonly redis: Redis,
+    private readonly prefix: string,
+  ) {}
+
+  private key(accountId: string) {
+    return `${this.prefix}sim:acct:${accountId}`;
+  }
+
+  async createAccount(input: { orgId: string; country: string; idempotencyKey: string }) {
+    const idemKey = `${this.prefix}sim:acct-idem:${input.idempotencyKey}`;
+    const accountId = `sim_acct_${randomBytes(8).toString('hex')}`;
+    // First caller wins; a concurrent or repeated call gets the same account.
+    const created = await this.redis.set(idemKey, accountId, 'NX');
+    if (created !== 'OK') return { accountId: (await this.redis.get(idemKey))! };
+    await this.redis.hset(this.key(accountId), {
+      orgId: input.orgId,
+      country: input.country,
+      status: 'pending',
+    });
+    return { accountId };
+  }
+
+  /**
+   * The web app's simulated onboarding page, next to the payouts page that
+   * `returnUrl` points at (".../orgs/:orgId/payouts?onboarding=return").
+   */
+  async onboardingLink(_accountId: string, urls: { returnUrl: string }) {
+    const url = new URL(urls.returnUrl);
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}/simulated-onboarding`;
+  }
+
+  async getAccount(accountId: string): Promise<PayoutAccountStatus> {
+    const status = await this.redis.hget(this.key(accountId), 'status');
+    const complete = status === 'complete';
+    return {
+      transfersActive: complete,
+      payoutsEnabled: complete,
+      detailsSubmitted: complete,
+      requirementsDue: complete ? [] : ['simulated_onboarding'],
+      disabledReason: complete ? null : 'requirements.past_due',
+    };
+  }
+
+  /** Plays the organizer filling in (or abandoning) Stripe's onboarding form. */
+  async simulateOnboarding(accountId: string, outcome: 'complete' | 'incomplete') {
+    if (!(await this.redis.exists(this.key(accountId)))) return false;
+    await this.redis.hset(
+      this.key(accountId),
+      'status',
+      outcome === 'complete' ? 'complete' : 'pending',
+    );
+    return true;
+  }
+
+  async dashboardLink() {
+    return null;
+  }
+
+  async balance() {
+    return null;
+  }
+
+  async recentPayouts() {
+    return [];
   }
 }

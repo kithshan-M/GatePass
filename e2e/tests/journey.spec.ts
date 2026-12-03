@@ -250,6 +250,29 @@ test('a forgotten password is reset from the emailed link', async ({ page, reque
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('an owner connects a payout account', async ({ page }) => {
+  const errors: string[] = [];
+  watchErrors(page, errors);
+  const request = page.context().request;
+  const email = `payee-${run}@example.com`;
+  await api(request, 'post', '/auth/register', { email, name: 'Pat Payee', password: PASSWORD });
+  await verifyByEmail(request, email);
+  const orgId: string = (await api(request, 'post', '/orgs', { name: `Payout Org ${run}` })).org.id;
+
+  await page.goto(`/orgs/${orgId}`);
+  await page.getByRole('link', { name: 'Payouts' }).click();
+  await page.getByLabel('Country of your bank account').selectOption('GB');
+  await page.getByRole('button', { name: 'Set up payouts' }).click();
+  // The test stack simulates payments, so this stands in for Stripe's form.
+  await expect(page.getByRole('heading', { name: 'Payout account set-up' })).toBeVisible();
+  await page.getByRole('button', { name: 'Complete set-up' }).click();
+
+  await expect(page.getByText('Welcome back.')).toBeVisible();
+  await expect(page.getByText('Ready to sell', { exact: true })).toBeVisible();
+  await expect(page.getByText('United Kingdom')).toBeVisible();
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('the browser enforces the security headers on the app', async ({ page }) => {
   const res = await page.goto('/');
   const headers = res!.headers();

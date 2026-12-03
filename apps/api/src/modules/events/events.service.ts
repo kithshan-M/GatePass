@@ -38,8 +38,17 @@ export class EventsService {
     private readonly hooks: {
       /** Runs after an event is cancelled; refunds buyers (queued as a job). */
       onCancelled?: (orgId: string, eventId: string) => Promise<void>;
+      /** Why the organization can't take payments yet, or null (see PayoutsService). */
+      payoutsNotReady?: (orgId: string) => Promise<string | null>;
     } = {},
   ) {}
+
+  /** Paid events need somewhere to send the money before they can be published. */
+  private async payoutIssues(orgId: string, event: Pick<Event, 'status' | 'tiers'>) {
+    if (event.status !== 'draft' || !event.tiers.some((t) => t.price > 0)) return [];
+    const reason = await this.hooks.payoutsNotReady?.(orgId);
+    return reason ? [reason] : [];
+  }
 
   async list(orgId: string, filter: { status?: EventStatus }) {
     const events = await EventModel.find({
@@ -58,8 +67,10 @@ export class EventsService {
     const venue = await VenueModel.findOne({ orgId, _id: event.venueId })
       .select({ seatMapVersion: 1 })
       .lean();
+    const shown = toOrgEvent(event);
     return {
-      ...toOrgEvent(event),
+      ...shown,
+      publishIssues: [...shown.publishIssues, ...(await this.payoutIssues(orgId, event))],
       // Drafts can pull in venue seat map changes; show when there are some.
       venueSeatMapChanged:
         event.status === 'draft' &&
@@ -170,7 +181,7 @@ export class EventsService {
     if (event.status !== 'draft') throw new ConflictError(`This event is already ${event.status}`);
 
     const now = new Date();
-    const issues = publishIssues(event, now);
+    const issues = [...publishIssues(event, now), ...(await this.payoutIssues(orgId, event))];
     if (issues.length > 0) {
       throw validationFailed(
         issues.map((message) => ({ path: '', message })),

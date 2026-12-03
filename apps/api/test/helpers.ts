@@ -32,6 +32,7 @@ export function buildTestApp(
     tickets: services.tickets,
     checkIn: services.checkIn,
     accountJobs: services.jobs,
+    payouts: services.payouts,
     ...rest,
   });
 }

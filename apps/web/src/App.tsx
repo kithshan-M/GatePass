@@ -6,6 +6,8 @@ import { AccountPage } from './pages/AccountPage';
 import { ConfirmEmailPage, VerifyEmailPage } from './pages/EmailLinkPages';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { PayoutsPage } from './pages/PayoutsPage';
+import { SimulatedOnboardingPage } from './pages/SimulatedOnboardingPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { CheckInPage } from './pages/CheckInPage';
 import { EventReportPage } from './pages/EventReportPage';
@@ -99,6 +101,22 @@ export function App() {
             element={
               <RequireAuth>
                 <ReportsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orgs/:orgId/payouts"
+            element={
+              <RequireAuth>
+                <PayoutsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="orgs/:orgId/payouts/simulated-onboarding"
+            element={
+              <RequireAuth>
+                <SimulatedOnboardingPage />
               </RequireAuth>
             }
           />

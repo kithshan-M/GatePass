@@ -11,6 +11,7 @@ export function createPaymentProvider(config: Config, redis: Redis): PaymentProv
       config.STRIPE_SECRET_KEY!,
       config.STRIPE_PUBLISHABLE_KEY!,
       config.STRIPE_WEBHOOK_SECRET!,
+      { connectWebhookSecret: config.STRIPE_CONNECT_WEBHOOK_SECRET },
     );
   }
   return new SimulatedProvider(redis);

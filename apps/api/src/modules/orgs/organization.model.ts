@@ -13,9 +13,34 @@ const organizationSchema = new Schema(
      * Missing on organizations created before it existed; filled in lazily.
      */
     ownerCount: { type: Number, min: 0 },
+    /**
+     * Where the organization's share of ticket sales goes (Stripe Connect, or
+     * simulated). The status fields mirror the provider's account, refreshed
+     * when the payouts page is opened or an account webhook arrives.
+     */
+    payouts: {
+      type: new Schema(
+        {
+          provider: { type: String, enum: ['stripe', 'simulated'], required: true },
+          accountId: { type: String, required: true },
+          country: { type: String, required: true },
+          transfersActive: { type: Boolean, default: false },
+          payoutsEnabled: { type: Boolean, default: false },
+          detailsSubmitted: { type: Boolean, default: false },
+          requirementsDue: { type: [String], default: [] },
+          disabledReason: { type: String, default: null },
+          checkedAt: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
   },
   { timestamps: true },
 );
+
+// Account webhooks find the organization by its payout account.
+organizationSchema.index({ 'payouts.accountId': 1 }, { sparse: true });
 
 export type Organization = InferSchemaType<typeof organizationSchema>;
 export type OrganizationDocument = HydratedDocument<Organization>;

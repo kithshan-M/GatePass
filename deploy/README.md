@@ -66,9 +66,11 @@ Internet ──HTTPS──▶ caddy ─┬─ /api, /socket.io, /health ─▶ a
 
    Copy the endpoint's signing secret into `STRIPE_WEBHOOK_SECRET`, then apply it with `docker compose up -d`.
 
-6. **Create your account:** open the site, register, and create your organization. You become its owner.
+   **Organizer payouts use Stripe Connect.** Turn it on under Connect → Get started, choosing a marketplace/platform with Express accounts. Set `PLATFORM_FEE_BPS` in `.env`: the platform pays Stripe's processing fees, so the fee should at least cover them. Optionally, add a second endpoint listening to events **on connected accounts** (`account.updated`) at `https://<DOMAIN>/api/v1/payments/connect-webhook`, with its secret in `STRIPE_CONNECT_WEBHOOK_SECRET`; it makes payout status update instantly.
 
-Before selling for real, buy a ticket end to end with Stripe test keys: check that the payment confirms, the ticket email arrives, and the QR code scans at check-in.
+6. **Create your account:** open the site, register, create your organization (you become its owner), then set up payouts under Organization → Payouts. Paid events can only be published once payouts are ready.
+
+Before selling for real, buy a ticket end to end with Stripe test keys: check that the payment confirms, the organizer's share shows in their Stripe Express dashboard, the ticket email arrives, the QR code scans at check-in, and a refund takes the money back out of the organizer's account.
 
 ## Updating
 

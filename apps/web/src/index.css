@@ -1678,3 +1678,18 @@ textarea:disabled {
 .verify-banner p + p {
   margin-top: 0.25rem;
 }
+
+/* ---------- Payouts ---------- */
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+/* Wide tables scroll sideways on phones instead of widening the page. */
+.table-scroll {
+  overflow-x: auto;
+}

@@ -29,6 +29,7 @@ export const RULES = {
   accountLinks: { name: 'account-link-ip', limit: 30, windowMs: 15 * MINUTE, key: byIp },
   verifyResend: { name: 'verify-resend-user', limit: 5, windowMs: 60 * MINUTE, key: byUser },
   accountChange: { name: 'account-change-user', limit: 10, windowMs: 15 * MINUTE, key: byUser },
+  payoutLinks: { name: 'payout-links-user', limit: 20, windowMs: 15 * MINUTE, key: byUser },
 } satisfies Record<string, RateLimitRule>;
 
 /**
@@ -54,6 +55,11 @@ export function applyRateLimits(
   );
   api.post('/auth/email/verify/resend', limit(RULES.verifyResend));
   api.post(['/auth/password/change', '/auth/email/change'], limit(RULES.accountChange));
+  // Each one calls Stripe.
+  api.post(
+    ['/orgs/:orgId/payouts/onboarding', '/orgs/:orgId/payouts/dashboard'],
+    limit(RULES.payoutLinks),
+  );
   api.get(['/events', '/events/:eventId/seats'], limit(RULES.catalog));
   api.use('/events/:eventId/hold', limit(RULES.holds));
   api.post('/events/:eventId/checkout', limit(RULES.checkout));

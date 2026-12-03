@@ -29,6 +29,8 @@ import { ordersRouter, paymentWebhook } from './modules/orders/orders.routes.js'
 import type { OrderJobs, OrdersService } from './modules/orders/orders.service.js';
 import type { PaymentProvider } from './modules/payments/provider.js';
 import { ticketsRouter } from './modules/tickets/tickets.routes.js';
+import { connectWebhook } from './modules/payouts/payouts.routes.js';
+import type { PayoutsService } from './modules/payouts/payouts.service.js';
 import type { TicketsService } from './modules/tickets/tickets.service.js';
 import { OrgsService } from './modules/orgs/orgs.service.js';
 import { healthRouter, type HealthCheck } from './routes/health.js';
@@ -58,6 +60,8 @@ export interface AppDependencies {
   checkIn: CheckInService;
   /** Queues account emails (verification, password reset, notices). */
   accountJobs: AccountJobs;
+  /** Organizers' payout accounts (shared with checkout, which routes money to them). */
+  payouts: PayoutsService;
   /** Shared rate limiter (Redis). Omitted in most tests, which then run unlimited. */
   rateLimiter?: RateLimiter;
   /** Prometheus metrics; omitted in most tests. */
@@ -78,6 +82,7 @@ export function createApp({
   tickets,
   checkIn,
   accountJobs,
+  payouts,
   rateLimiter,
   metrics,
 }: AppDependencies): Express {
@@ -109,6 +114,10 @@ export function createApp({
   app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
   // Before the JSON parser: signature checks need the raw body.
   app.post('/api/v1/payments/webhook', ...paymentWebhook(payments.provider, payments.jobs, logger));
+  app.post(
+    '/api/v1/payments/connect-webhook',
+    ...connectWebhook(payments.provider, payouts, logger),
+  );
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 
@@ -134,9 +143,11 @@ export function createApp({
       checkIn,
       orders,
       reports: new ReportsService(),
+      payouts,
       events: new EventsService({
         // Cancelling an event refunds its buyers, in the background.
         onCancelled: (orgId, eventId) => payments.jobs.refundEvent(orgId, eventId),
+        payoutsNotReady: (orgId) => payouts.notReadyReason(orgId),
       }),
     }),
   );

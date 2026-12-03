@@ -11,7 +11,10 @@ export function OrgNav({ orgId, orgName, role }: { orgId: string; orgName: strin
       <NavLink to={`/orgs/${orgId}/venues`}>Venues</NavLink>
       {/* Money and attendee data: admins and owners only (the API enforces it too). */}
       {(role === 'owner' || role === 'admin') && (
-        <NavLink to={`/orgs/${orgId}/reports`}>Reports</NavLink>
+        <>
+          <NavLink to={`/orgs/${orgId}/reports`}>Reports</NavLink>
+          <NavLink to={`/orgs/${orgId}/payouts`}>Payouts</NavLink>
+        </>
       )}
     </nav>
   );

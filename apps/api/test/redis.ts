@@ -9,6 +9,7 @@ import { TicketTokens } from '../src/modules/tickets/ticketToken.js';
 import { TicketsService, type TicketJobs } from '../src/modules/tickets/tickets.service.js';
 import type { PaymentEvent, PaymentProvider } from '../src/modules/payments/provider.js';
 import type { AccountJobs } from '../src/modules/account/account.service.js';
+import { PayoutsService } from '../src/modules/payouts/payouts.service.js';
 import { SimulatedProvider } from '../src/modules/payments/simulated.js';
 import {
   HoldsService,
@@ -151,6 +152,10 @@ export function buildServices(
     broadcaster?: SeatBroadcaster & CheckInBroadcaster;
     provider?: PaymentProvider;
     graceSeconds?: number;
+    /** As in production with Stripe: paid events need an organizer payout account. */
+    payoutsRequired?: boolean;
+    /** Platform fee in basis points. */
+    feeBps?: number;
   } = {},
 ) {
   const broadcaster = opts.broadcaster ?? new RecordingBroadcaster();
@@ -158,6 +163,13 @@ export function buildServices(
   const provider = opts.provider ?? new SimulatedProvider(testRedis(), TEST_PREFIX);
   const jobs = new InlineJobs();
   const logger = createLogger({ level: 'silent' });
+  const payouts = new PayoutsService({
+    provider,
+    appUrl: 'http://localhost:5173',
+    feeBps: opts.feeBps ?? 0,
+    required: opts.payoutsRequired ?? false,
+    logger,
+  });
   const orders = new OrdersService({
     holds,
     store,
@@ -165,6 +177,7 @@ export function buildServices(
     jobs,
     graceSeconds: opts.graceSeconds ?? 300,
     logger,
+    payouts,
   });
   const mailer = new RecordingMailer();
   const tokens = new TicketTokens(TEST_TICKET_SECRET);
@@ -181,5 +194,17 @@ export function buildServices(
   jobs.tickets = tickets;
   jobs.mailer = mailer;
   const checkIn = new CheckInService({ tokens, broadcaster, logger });
-  return { store, holds, broadcaster, provider, jobs, orders, tickets, mailer, tokens, checkIn };
+  return {
+    store,
+    holds,
+    broadcaster,
+    provider,
+    jobs,
+    orders,
+    tickets,
+    mailer,
+    tokens,
+    checkIn,
+    payouts,
+  };
 }

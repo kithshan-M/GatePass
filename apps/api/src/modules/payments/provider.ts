@@ -1,3 +1,5 @@
+import type { PayoutAccounts } from './payouts.js';
+
 /**
  * The only payment surface the rest of the app sees. Amounts are integers in
  * the currency's minor unit (cents), which is what Stripe expects.
@@ -6,6 +8,8 @@ export interface PaymentProvider {
   readonly name: 'stripe' | 'simulated';
   /** For the browser (Stripe.js). Null when payments are simulated. */
   readonly publishableKey: string | null;
+  /** Organizers' payout accounts (Stripe Connect, or simulated). */
+  readonly payouts: PayoutAccounts;
 
   createIntent(input: {
     amount: number;
@@ -14,6 +18,11 @@ export interface PaymentProvider {
     description: string;
     /** Retrying with the same key returns the same intent instead of creating another. */
     idempotencyKey: string;
+    /**
+     * Sends the payment, minus `applicationFee` (the platform's cut), to the
+     * organizer's payout account once it succeeds (a destination charge).
+     */
+    transfer?: { destination: string; applicationFee: number };
   }): Promise<{ id: string; clientSecret: string }>;
 
   getStatus(intentId: string): Promise<IntentStatus>;
@@ -21,8 +30,12 @@ export interface PaymentProvider {
   /** Cancels an unpaid intent. Returns its final status (it may already have succeeded). */
   cancel(intentId: string): Promise<IntentStatus>;
 
-  /** Refunds a successful payment in full. Safe to call more than once. */
-  refund(intentId: string): Promise<void>;
+  /**
+   * Refunds a successful payment in full. Safe to call more than once. With
+   * `reverseTransfer`, the organizer's share is pulled back from their
+   * account and the platform fee is returned, so the buyer gets everything back.
+   */
+  refund(intentId: string, options?: { reverseTransfer?: boolean }): Promise<void>;
 
   /**
    * Verifies a webhook's signature and extracts what we care about. Throws if

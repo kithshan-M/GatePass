@@ -270,26 +270,48 @@ Admins and owners get a **Reports** tab: every event's sales, revenue and check-
 | GET    | `/orgs/:orgId/events/:eventId/attendees.csv`           | admin+ | Valid tickets as CSV                        |
 | POST   | `/orgs/:orgId/orders/:orderId/refund`                  | admin+ | Refund an order in full (`reason` required) |
 
+### Organizer payouts
+
+Each organization connects a payout account (Organization → **Payouts**), and the money from its ticket sales goes there.
+
+- **How the money moves: Stripe Connect destination charges.** The buyer pays the platform; when the payment succeeds, Stripe transfers the organizer's share to their Express account automatically, and pays it out to their bank on their payout schedule. The buyer's flow is unchanged (same PaymentIntent, same webhooks).
+- **Platform fee:** `PLATFORM_FEE_BPS` (basis points: 250 = 2.5%) of each paid order is kept from the organizer's share. With destination charges **the platform pays Stripe's processing fees**, so set the fee to at least cover them. Default 0.
+- **Refunds come out of the organizer's account:** the transfer is reversed and the platform fee returned, so the buyer gets everything back.
+- **Onboarding is hosted by Stripe** (identity checks, bank details): GatePass never sees them. Only owners can set up payouts or open the Stripe dashboard; admins can see the status. Stripe Connect pays out in about 45 countries, listed in [payouts.routes.ts](apps/api/src/modules/payouts/payouts.routes.ts). **Sri Lanka is not one of them**: organizers there need a different payout provider (the payout interface, [payouts.ts](apps/api/src/modules/payments/payouts.ts), is provider-agnostic).
+- **Required with real money.** With Stripe, a paid event can't be published, and checkout answers `409 PAYOUTS_NOT_READY`, until the organization's account can receive transfers. Free events never need one.
+- **With simulated payments** payouts are optional (existing data keeps working), and onboarding is a simulated page with "Complete set-up" and "Leave it unfinished", so the whole flow can be tried without Stripe.
+- **Status** is refreshed whenever the payouts page opens. For instant updates (an account verified, or restricted), add a Connect webhook endpoint in Stripe for events on connected accounts (`account.updated`) pointing at `/api/v1/payments/connect-webhook`, and set `STRIPE_CONNECT_WEBHOOK_SECRET`.
+- **The payouts page** shows the set-up status, the Stripe balance and recent payouts, and earnings per currency from GatePass's own orders (sales, refunds, platform fees, what's left). Orders paid before payouts were set up are flagged: the platform holds that money.
+
+| Method | Path                                        | Who    | What                                                           |
+| ------ | ------------------------------------------- | ------ | -------------------------------------------------------------- |
+| GET    | `/orgs/:orgId/payouts`                      | admin+ | Status, balance, recent payouts, earnings                      |
+| POST   | `/orgs/:orgId/payouts/onboarding`           | owner  | Start or continue set-up (`country` the first time): `{ url }` |
+| POST   | `/orgs/:orgId/payouts/dashboard`            | owner  | One-time link to the organizer's Stripe dashboard              |
+| POST   | `/orgs/:orgId/payouts/simulated-onboarding` | owner  | Simulated payments only: `{ "outcome": "complete"              | "incomplete" }` |
+| POST   | `/payments/connect-webhook`                 | Stripe | Signed Connect webhooks (`account.updated`)                    |
+
 ### Rate limits
 
 Limits are counted in Redis (a sliding window per key), so they hold across every API instance. A refused request gets `429` with a `Retry-After` header and a message saying how long to wait. If Redis is unreachable the limiter lets requests through rather than taking the API down with it.
 
-| Rule                            | Limit                           | Counted per                                                             |
-| ------------------------------- | ------------------------------- | ----------------------------------------------------------------------- |
-| Any API request                 | 1200 / minute                   | IP address                                                              |
-| Sign in                         | 30 / 15 min                     | IP address                                                              |
-| Sign in                         | 10 / 15 min                     | account (email), so one account can't be guessed at from many addresses |
-| Register                        | 10 / hour                       | IP address                                                              |
-| Token refresh                   | 120 / 15 min                    | IP address                                                              |
-| Event catalog                   | 300 / minute                    | IP address                                                              |
-| Seat holds                      | 120 / minute                    | user                                                                    |
-| Checkout                        | 20 / minute                     | user                                                                    |
-| Payments                        | 30 / minute                     | user                                                                    |
-| Check-in scans                  | 600 / minute                    | user                                                                    |
-| Password reset requests         | 10 / hour; 3 / hour per account | IP address; account (email)                                             |
-| Reset, verify and confirm links | 30 / 15 min                     | IP address                                                              |
-| Resend verification email       | 5 / hour                        | user                                                                    |
-| Password and email changes      | 10 / 15 min                     | user                                                                    |
+| Rule                              | Limit                           | Counted per                                                             |
+| --------------------------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| Any API request                   | 1200 / minute                   | IP address                                                              |
+| Sign in                           | 30 / 15 min                     | IP address                                                              |
+| Sign in                           | 10 / 15 min                     | account (email), so one account can't be guessed at from many addresses |
+| Register                          | 10 / hour                       | IP address                                                              |
+| Token refresh                     | 120 / 15 min                    | IP address                                                              |
+| Event catalog                     | 300 / minute                    | IP address                                                              |
+| Seat holds                        | 120 / minute                    | user                                                                    |
+| Checkout                          | 20 / minute                     | user                                                                    |
+| Payments                          | 30 / minute                     | user                                                                    |
+| Check-in scans                    | 600 / minute                    | user                                                                    |
+| Password reset requests           | 10 / hour; 3 / hour per account | IP address; account (email)                                             |
+| Reset, verify and confirm links   | 30 / 15 min                     | IP address                                                              |
+| Resend verification email         | 5 / hour                        | user                                                                    |
+| Password and email changes        | 10 / 15 min                     | user                                                                    |
+| Payout set-up and dashboard links | 20 / 15 min                     | user                                                                    |
 
 Set `RATE_LIMITS=false` to turn them off (load tests do, since they register thousands of buyers from one address). Behind a reverse proxy the client address comes from `X-Forwarded-For`: `TRUST_PROXY` is the number of proxies in front of the API (`1` for the bundled nginx). Set it too high and clients can fake their address to dodge the limits.
 
@@ -331,6 +353,8 @@ npx playwright install chromium    # once
 npm run test:e2e                   # against http://localhost:8180 (E2E_BASE_URL to change)
 docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full down -v
 ```
+
+The suite signs up 4 accounts per run, and sign-up is rate-limited to 10 an hour per address, so against the same stack only two runs fit in an hour. To rerun more often, restart the stack (`down -v`, then `up`) or start it with `RATE_LIMITS=false`.
 
 **Load test** ([load/booking.js](load/booking.js), k6): 150 buyers at once, most wanting the same front rows, each registering, holding seats (or standing places), checking out and paying. It fails if p95 latency exceeds 300 ms for holds or 800 ms for checkout and payment, if more than 1% of requests error, or if any seat is sold twice, any area oversold, or the report disagrees with the attendee list. Run it against the isolated stack with rate limits and email verification off (its buyers can't open emails):
 

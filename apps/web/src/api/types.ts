@@ -323,3 +323,38 @@ export interface OrganizerOrderPage {
   total: number;
   totalPages: number;
 }
+
+export interface PayoutMoney {
+  amount: number;
+  currency: string;
+}
+
+/** GET /orgs/:orgId/payouts */
+export interface PayoutsOverview {
+  provider: 'stripe' | 'simulated';
+  /** Paid events can't be published or sold until the account can receive transfers. */
+  required: boolean;
+  /** The platform's cut of each paid order, in basis points (250 = 2.5%). */
+  feeBps: number;
+  account: {
+    country: string;
+    transfersActive: boolean;
+    payoutsEnabled: boolean;
+    detailsSubmitted: boolean;
+    requirementsDue: string[];
+    disabledReason: string | null;
+    checkedAt: string | null;
+  } | null;
+  balance: { available: PayoutMoney[]; pending: PayoutMoney[] } | null;
+  recentPayouts: (PayoutMoney & { id: string; status: string; arrivalDate: string })[];
+  earnings: {
+    currency: string;
+    orders: number;
+    gross: number;
+    refunded: number;
+    fees: number;
+    net: number;
+    /** Paid before payouts were set up: the platform holds this money. */
+    withoutPayout: number;
+  }[];
+}

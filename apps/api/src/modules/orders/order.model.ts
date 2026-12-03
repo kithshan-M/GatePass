@@ -67,6 +67,10 @@ export interface Order {
     intentId?: string;
     clientSecret?: string;
     lastError?: string;
+    /** The organizer's payout account that receives the money (destination charge). */
+    destination?: string;
+    /** The platform's cut, in minor units, kept from the organizer's share. */
+    platformFee?: number;
   };
   /** Sent by the client; retrying a checkout with the same key returns the same order. */
   idempotencyKey: string;
@@ -112,6 +116,8 @@ const orderSchema = new Schema<Order>(
       intentId: { type: String },
       clientSecret: { type: String },
       lastError: { type: String },
+      destination: { type: String },
+      platformFee: { type: Number, min: 0 },
     },
     idempotencyKey: { type: String, required: true },
     expiresAt: { type: Date, required: true },

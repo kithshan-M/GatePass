@@ -65,6 +65,22 @@ const envSchema = z
       .string()
       .regex(/^whsec_/, 'must start with whsec_')
       .optional(),
+    /**
+     * Signing secret of a Stripe Connect webhook endpoint (events from
+     * organizers' accounts, e.g. account.updated), pointed at
+     * /api/v1/payments/connect-webhook. Optional: without it, payout status is
+     * refreshed whenever an organizer opens their payouts page.
+     */
+    STRIPE_CONNECT_WEBHOOK_SECRET: z
+      .string()
+      .regex(/^whsec_/, 'must start with whsec_')
+      .optional(),
+    /**
+     * The platform's cut of each paid order, in basis points (250 = 2.5%),
+     * taken from the organizer's share. With Stripe destination charges the
+     * platform pays Stripe's processing fees, so set this to at least cover them.
+     */
+    PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(0),
 
     /**
      * Permits simulated payments in a production build. Only for private
