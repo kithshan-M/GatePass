@@ -270,6 +270,45 @@ Admins and owners get a **Reports** tab: every event's sales, revenue and check-
 | GET    | `/orgs/:orgId/events/:eventId/attendees.csv`           | admin+ | Valid tickets as CSV                        |
 | POST   | `/orgs/:orgId/orders/:orderId/refund`                  | admin+ | Refund an order in full (`reason` required) |
 
+### At the door and after purchase
+
+**Offline check-in.** The scanner keeps working when venue Wi-Fi drops:
+
+- **Door list:** while online, the check-in page keeps the event's door list on the device (IndexedDB) and refreshes it every minute. For each ticket it holds a SHA-256 **fingerprint of its QR code**, its manual code and the holder's name; never the QR codes themselves or any signing secret, so a lost phone can't be used to make tickets.
+- **Scanning offline:** if the server can't be reached, each scan is decided on the device. A ticket is admitted once, a repeat is refused, and anything not on the list is "not found". The result is marked _Offline_, and admissions queue up.
+- **Syncing:** the queue syncs automatically when the connection returns (or on "Sync now"). It's idempotent: every scan has a device-generated id, so a re-sent batch counts once. Tickets are recorded as checked in **at the time they were scanned**.
+- **Conflicts:** anything the device let in that the server wouldn't have is listed for staff. For example, a ticket another offline device also admitted (possibly a copy), one refunded meanwhile, or an old code from before a transfer.
+- **Installable app:** GatePass installs as a home-screen app (web app manifest and icons). A service worker caches the app's files, so the scanner opens with no connection. Staff stay signed in, because the last confirmed profile is remembered (no tokens are stored). API calls are never cached.
+
+**Ticket transfers.** On a ticket's page, the holder can give it to someone by email:
+
+- The recipient gets a link (valid for a week, or until the event starts) and claims the ticket with an account using that verified address.
+- Claiming **re-issues the ticket**: a new QR code (a version is added to the signed code) and a new manual code. The sender's copy, including any wallet pass, stops working at the door ("this code was replaced").
+- The sender can cancel until it's claimed and is emailed when it is. Transfers close when the event starts, and used or refunded tickets can't be transferred.
+- Refunds still go to the original buyer's payment method.
+
+**Wallet passes.** "Add to Apple Wallet" and "Add to Google Wallet" appear on a ticket once configured. Each pass carries the ticket's current QR code, so it scans at the door like the ticket itself.
+
+| Wallet        | What you need                                                                                                           | Settings                                                                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Wallet | A [Google Wallet issuer account](https://pay.google.com/business/console) and a service account allowed to issue passes | `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_WALLET_PRIVATE_KEY`                                                              |
+| Apple Wallet  | An Apple Developer account: a Pass Type ID certificate and its key, plus Apple's WWDR certificate                       | `APPLE_WALLET_PASS_TYPE_ID`, `APPLE_WALLET_TEAM_ID`, `APPLE_WALLET_CERT`, `APPLE_WALLET_KEY` (and `APPLE_WALLET_KEY_PASSPHRASE`), `APPLE_WALLET_WWDR_CERT` |
+
+PEM values can be given on one line with `\n` for line breaks. Each wallet needs all of its settings; the API refuses to start with only some of them.
+
+| Method | Path                                              | Who       | What                                          |
+| ------ | ------------------------------------------------- | --------- | --------------------------------------------- |
+| GET    | `/orgs/:orgId/events/:eventId/check-in/door-list` | staff+    | Every valid ticket, for scanning offline      |
+| POST   | `/orgs/:orgId/events/:eventId/check-in/sync`      | staff+    | Scans made offline (`{ scans }`, idempotent)  |
+| GET    | `/tickets/:ticketId/transfer`                     | holder    | The ticket's pending transfer, or null        |
+| POST   | `/tickets/:ticketId/transfer`                     | holder    | Send it to `{ email }`                        |
+| DELETE | `/tickets/:ticketId/transfer`                     | holder    | Cancel before it's claimed                    |
+| POST   | `/transfers/preview`                              | anyone    | What a claim link offers (`{ token }`)        |
+| POST   | `/transfers/claim`                                | recipient | Take the ticket (`{ token }`)                 |
+| GET    | `/wallet`                                         | anyone    | Which wallets are set up                      |
+| GET    | `/tickets/:ticketId/google-wallet`                | holder    | `{ url }` to save the ticket to Google Wallet |
+| GET    | `/tickets/:ticketId/wallet.pkpass`                | holder    | The ticket as an Apple Wallet pass            |
+
 ### Pricing, promo codes and partial refunds
 
 **How an order is priced** ([pricing.ts](apps/api/src/modules/orders/pricing.ts)), frozen at checkout and shown to the buyer before they pay:
@@ -355,6 +394,8 @@ Limits are counted in Redis (a sliding window per key), so they hold across ever
 | Password and email changes        | 10 / 15 min                     | user                                                                    |
 | Payout set-up and dashboard links | 20 / 15 min                     | user                                                                    |
 | Price quotes (promo code checks)  | 60 / 15 min                     | user                                                                    |
+| Ticket transfers                  | 10 / hour                       | user                                                                    |
+| Offline sync                      | 600 / minute                    | user                                                                    |
 
 Set `RATE_LIMITS=false` to turn them off (load tests do, since they register thousands of buyers from one address). Behind a reverse proxy the client address comes from `X-Forwarded-For`: `TRUST_PROXY` is the number of proxies in front of the API (`1` for the bundled nginx). Set it too high and clients can fake their address to dodge the limits.
 
@@ -397,7 +438,7 @@ npm run test:e2e                   # against http://localhost:8180 (E2E_BASE_URL
 docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full down -v
 ```
 
-The suite signs up 4 accounts per run, and sign-up is rate-limited to 10 an hour per address, so against the same stack only two runs fit in an hour. To rerun more often, restart the stack (`down -v`, then `up`) or start it with `RATE_LIMITS=false`.
+The suite signs up 7 accounts per run, and sign-up is rate-limited to 10 an hour per address, so against the same stack only one run fits in an hour. To rerun more often, restart the stack (`down -v`, then `up`) or start it with `RATE_LIMITS=false`.
 
 **Load test** ([load/booking.js](load/booking.js), k6): 150 buyers at once, most wanting the same front rows, each registering, holding seats (or standing places), checking out and paying. It fails if p95 latency exceeds 300 ms for holds or 800 ms for checkout and payment, if more than 1% of requests error, or if any seat is sold twice, any area oversold, or the report disagrees with the attendee list. Run it against the isolated stack with rate limits and email verification off (its buyers can't open emails):
 

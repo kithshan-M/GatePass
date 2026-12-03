@@ -30,6 +30,10 @@ import type { OrderJobs, OrdersService } from './modules/orders/orders.service.j
 import type { PaymentProvider } from './modules/payments/provider.js';
 import { ticketsRouter } from './modules/tickets/tickets.routes.js';
 import { connectWebhook } from './modules/payouts/payouts.routes.js';
+import { transfersRouter } from './modules/transfers/transfers.routes.js';
+import { TransfersService } from './modules/transfers/transfers.service.js';
+import { walletRouter } from './modules/wallet/wallet.routes.js';
+import { WalletService, type WalletConfig } from './modules/wallet/wallet.service.js';
 import type { PayoutsService } from './modules/payouts/payouts.service.js';
 import type { TicketsService } from './modules/tickets/tickets.service.js';
 import { OrgsService } from './modules/orgs/orgs.service.js';
@@ -46,7 +50,8 @@ export type AppConfig = Pick<
   | 'METRICS_TOKEN'
   | 'APP_URL'
   | 'EMAIL_VERIFICATION_REQUIRED'
->;
+> &
+  Partial<WalletConfig>;
 
 export interface AppDependencies {
   logger: Logger;
@@ -155,6 +160,18 @@ export function createApp({
   api.use('/events/:eventId', holdsRouter(holds, authenticate));
   api.use(ordersRouter(orders, payments.provider, authenticate));
   api.use(ticketsRouter(tickets, authenticate));
+  api.use(
+    walletRouter(
+      new WalletService({ config, tokens: tickets.tokens, appUrl: config.APP_URL }),
+      authenticate,
+    ),
+  );
+  api.use(
+    transfersRouter(
+      new TransfersService({ jobs: accountJobs, appUrl: config.APP_URL, logger }),
+      authenticate,
+    ),
+  );
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

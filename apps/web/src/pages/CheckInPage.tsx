@@ -5,6 +5,8 @@ import type { CheckInStats, OrgEvent, ScanEntry, ScanOutcome } from '../api/type
 import { canManage, useOrg } from '../api/useOrg';
 import { Scanner } from '../checkin/Scanner';
 import { useCheckInLive } from '../checkin/useCheckInLive';
+import type { OfflineDecision } from '../checkin/offline';
+import { useOfflineDoor } from '../checkin/useOfflineDoor';
 import { formatTimeInZone } from '../lib/time';
 
 /** Which colour, symbol and headline each scan result gets at the door. */
@@ -42,8 +44,12 @@ export function CheckInPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ScanOutcome | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  /** The last result was decided on this device, without the server. */
+  const [decidedOffline, setDecidedOffline] = useState(false);
   const live = useCheckInLive(orgId, eventId);
   const { applyLocal } = live;
+  const offline = useOfflineDoor(orgId, eventId, (stats) => applyLocal({ stats }));
+  const { scanOffline } = offline;
 
   useEffect(() => {
     let cancelled = false;
@@ -61,15 +67,36 @@ export function CheckInPage() {
   const submit = useCallback(
     async (body: { qr: string } | { code: string }) => {
       setScanError(null);
+      // No connection: decide from the door list on this device.
+      const offlineScan = async () => {
+        const decision = await scanOffline(body);
+        if (!decision) {
+          setOutcome(null);
+          setScanError(
+            "Can't reach the server, and this device has no door list for offline use yet. Connect once to download it.",
+          );
+          buzz('bad');
+          return;
+        }
+        const res = fromOffline(decision, live.stats);
+        setOutcome(res);
+        setDecidedOffline(true);
+        if (decision.result === 'admitted') applyLocal({ stats: res.stats });
+        buzz(LOOK[res.result].tone);
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return offlineScan();
       try {
         const res = await api<ScanOutcome>(`/orgs/${orgId}/events/${eventId}/check-in/scan`, {
           method: 'POST',
           body,
         });
         setOutcome(res);
+        setDecidedOffline(false);
         applyLocal({ stats: res.stats });
         buzz(LOOK[res.result].tone);
       } catch (err) {
+        // The server couldn't be reached at all (not a refusal): go offline.
+        if (!(err instanceof ApiError)) return offlineScan();
         setOutcome(null);
         setScanError(
           err instanceof ApiError ? err.message : 'Could not reach the server. Try again.',
@@ -77,25 +104,27 @@ export function CheckInPage() {
         buzz('bad');
       }
     },
-    [orgId, eventId, applyLocal],
+    [orgId, eventId, applyLocal, scanOffline, live.stats],
   );
 
-  if (org.status === 'error')
+  // Without a connection, the stored door list stands in for the event and org.
+  const stored = offline.door?.event;
+  const unreachable = org.status === 'error' || loadError !== null;
+  if (unreachable && !stored)
     return (
       <p className="alert" role="alert">
-        {org.message}
+        {org.status === 'error' ? org.message : loadError}
       </p>
     );
-  if (loadError)
-    return (
-      <p className="alert" role="alert">
-        {loadError}
-      </p>
-    );
-  if (org.status === 'loading' || !event) return <p className="muted">Loading…</p>;
+  if (!unreachable && (org.status === 'loading' || !event)) {
+    return <p className="muted">Loading…</p>;
+  }
 
-  const tz = event.venue.timezone;
-  const isAdmin = canManage(org.role);
+  const title = event?.title ?? stored!.title;
+  const venueName = event?.venue.name ?? stored?.venue ?? '';
+  const tz = event?.venue.timezone ?? stored!.timezone;
+  const status = event?.status ?? 'published';
+  const isAdmin = org.status === 'ready' && canManage(org.role);
 
   async function undo(ticketId: string) {
     if (!window.confirm('Undo this check-in? The ticket can then be scanned again.')) return;
@@ -113,13 +142,14 @@ export function CheckInPage() {
   return (
     <div className="checkin">
       <p className="breadcrumb">
-        <Link to={`/orgs/${orgId}/events/${eventId}`}>← {event.title}</Link>
+        <Link to={`/orgs/${orgId}/events/${eventId}`}>← {title}</Link>
       </p>
       <div className="page-header">
         <div>
           <h1>Check-in</h1>
           <p className="muted">
-            {event.title} · {event.venue.name}
+            {title}
+            {venueName && ` · ${venueName}`}
           </p>
         </div>
         <span
@@ -133,11 +163,11 @@ export function CheckInPage() {
         </span>
       </div>
 
-      {event.status !== 'published' ? (
+      <OfflineBar offline={offline} timeZone={tz} />
+
+      {status !== 'published' ? (
         <p className="alert">
-          {event.status === 'cancelled'
-            ? 'This event is cancelled.'
-            : 'This event is not published yet.'}{' '}
+          {status === 'cancelled' ? 'This event is cancelled.' : 'This event is not published yet.'}{' '}
           Tickets cannot be checked in.
         </p>
       ) : (
@@ -148,7 +178,12 @@ export function CheckInPage() {
           </section>
 
           <section aria-label="Result and counts">
-            <ResultCard outcome={outcome} error={scanError} timeZone={tz} />
+            <ResultCard
+              outcome={outcome}
+              error={scanError}
+              timeZone={tz}
+              offline={decidedOffline}
+            />
             <Counter stats={live.stats} />
           </section>
         </div>
@@ -227,10 +262,12 @@ function ResultCard({
   outcome,
   error,
   timeZone,
+  offline,
 }: {
   outcome: ScanOutcome | null;
   error: string | null;
   timeZone: string;
+  offline: boolean;
 }) {
   if (error) {
     return (
@@ -259,6 +296,7 @@ function ResultCard({
         {look.icon}
       </span>
       <p className="scan-headline">{look.headline}</p>
+      {offline && <p className="scan-offline">Offline · will sync when back online</p>}
       {t && (
         <>
           <p className="scan-seat">{t.label}</p>
@@ -301,5 +339,88 @@ function Counter({ stats }: { stats: CheckInStats | null }) {
         <span style={{ width: `${pct}%` }} />
       </div>
     </div>
+  );
+}
+
+/** A result decided on the device, shaped like the server's. */
+function fromOffline(d: OfflineDecision, stats: CheckInStats | null): ScanOutcome {
+  const counts = stats ?? { total: 0, checkedIn: 0 };
+  return {
+    result: d.result,
+    message:
+      d.result === 'not_found'
+        ? "Not on this event's door list"
+        : d.result === 'already_checked_in'
+          ? 'Already checked in'
+          : 'Admit',
+    ticket: d.ticket && {
+      id: d.ticket.id,
+      code: d.ticket.code,
+      label: d.ticket.label,
+      tierName: d.ticket.tierName,
+      holderName: d.ticket.holderName,
+      checkedInAt: d.checkedInAt,
+      checkedInBy: null,
+    },
+    stats: d.result === 'admitted' ? { ...counts, checkedIn: counts.checkedIn + 1 } : counts,
+  };
+}
+
+/** Whether this device can scan offline, what's waiting to sync, and problems found when it did. */
+function OfflineBar({
+  offline,
+  timeZone,
+}: {
+  offline: ReturnType<typeof useOfflineDoor>;
+  timeZone: string;
+}) {
+  const { door, queue, conflicts, syncing } = offline;
+  return (
+    <section className="offline-bar" aria-label="Offline scanning">
+      <p>
+        {door ? (
+          <>
+            <span className="badge badge--ok">Ready offline</span>{' '}
+            {door.tickets.length.toLocaleString()} tickets on this device, list from{' '}
+            {formatTimeInZone(door.generatedAt, timeZone)}.
+          </>
+        ) : (
+          <span className="muted">Downloading the door list for offline use…</span>
+        )}
+      </p>
+      {queue.length > 0 && (
+        <p role="status">
+          <strong>
+            {queue.length} {queue.length === 1 ? 'scan' : 'scans'} waiting to sync
+          </strong>{' '}
+          <button
+            type="button"
+            className="link-button"
+            disabled={syncing}
+            onClick={() => void offline.sync()}
+          >
+            {syncing ? 'Syncing…' : 'Sync now'}
+          </button>
+        </p>
+      )}
+      {conflicts.length > 0 && (
+        <div className="alert" role="alert">
+          <p>
+            <strong>Check these offline admissions:</strong>
+          </p>
+          <ul>
+            {conflicts.map((c) => (
+              <li key={c.clientId}>
+                {c.ticket ? `${c.ticket.label} (${c.ticket.holderName}): ` : ''}
+                {c.message} · {formatTimeInZone(c.scannedAt, timeZone)}
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="link-button" onClick={offline.dismissConflicts}>
+            Dismiss
+          </button>
+        </div>
+      )}
+    </section>
   );
 }

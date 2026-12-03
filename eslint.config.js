@@ -27,6 +27,11 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    // The service worker runs in its own global scope (self, caches, clients).
+    files: ['apps/web/public/sw.js'],
+    languageOptions: { globals: globals.serviceworker },
+  },
+  {
     // k6 scripts run in k6's own JavaScript runtime, not Node or a browser.
     files: ['load/**/*.js'],
     languageOptions: { globals: { __ENV: 'readonly', __VU: 'readonly', console: 'readonly' } },

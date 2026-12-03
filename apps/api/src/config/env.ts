@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
 const booleanString = z.enum(['true', 'false']).transform((value) => value === 'true');
+/** A PEM block, with literal "\n" escapes turned back into line breaks. */
+const pem = z
+  .string()
+  .transform((v) => v.replace(/\\n/g, '\n'))
+  .refine((v) => v.includes('-----BEGIN '), 'must be a PEM block (-----BEGIN ...)');
 
 const envSchema = z
   .object({
@@ -83,6 +88,29 @@ const envSchema = z
     PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(0),
 
     /**
+     * Wallet passes. Each wallet is on only when all of its settings are set.
+     * PEM values may use literal "\n" for line breaks (one-line env files).
+     *
+     * Google Wallet: an issuer id and a service account allowed to issue passes.
+     */
+    GOOGLE_WALLET_ISSUER_ID: z.string().regex(/^\d+$/, 'must be the numeric issuer id').optional(),
+    GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL: z.email().optional(),
+    GOOGLE_WALLET_PRIVATE_KEY: pem.optional(),
+    /** Apple Wallet: a Pass Type ID certificate and key, and Apple's WWDR certificate. */
+    APPLE_WALLET_PASS_TYPE_ID: z
+      .string()
+      .regex(/^pass\./, 'must start with pass.')
+      .optional(),
+    APPLE_WALLET_TEAM_ID: z
+      .string()
+      .regex(/^[A-Z0-9]{10}$/, 'must be the 10-character team id')
+      .optional(),
+    APPLE_WALLET_CERT: pem.optional(),
+    APPLE_WALLET_KEY: pem.optional(),
+    APPLE_WALLET_KEY_PASSPHRASE: z.string().optional(),
+    APPLE_WALLET_WWDR_CERT: pem.optional(),
+
+    /**
      * Permits simulated payments in a production build. Only for private
      * production-like setups (the local Docker stack, CI). Never set it on a
      * public deployment.
@@ -132,6 +160,29 @@ const envSchema = z
       ] as const) {
         if (!env[key])
           ctx.addIssue({ code: 'custom', path: [key], message: 'required for Stripe payments' });
+      }
+    }
+    // Each wallet needs all of its settings, or none.
+    const groups: Record<string, (keyof typeof env)[]> = {
+      'Google Wallet': [
+        'GOOGLE_WALLET_ISSUER_ID',
+        'GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL',
+        'GOOGLE_WALLET_PRIVATE_KEY',
+      ],
+      'Apple Wallet': [
+        'APPLE_WALLET_PASS_TYPE_ID',
+        'APPLE_WALLET_TEAM_ID',
+        'APPLE_WALLET_CERT',
+        'APPLE_WALLET_KEY',
+        'APPLE_WALLET_WWDR_CERT',
+      ],
+    };
+    for (const [wallet, names] of Object.entries(groups)) {
+      const set = names.filter((n) => env[n]);
+      if (set.length > 0 && set.length < names.length) {
+        for (const n of names.filter((n) => !env[n])) {
+          ctx.addIssue({ code: 'custom', path: [n], message: `needed for ${wallet}` });
+        }
       }
     }
     if (env.NODE_ENV === 'production' && !env.SMTP_URL) {

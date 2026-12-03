@@ -42,6 +42,11 @@ export class TicketsService {
     },
   ) {}
 
+  /** Signs ticket QR codes; wallet passes carry the same codes. */
+  get tokens(): TicketTokens {
+    return this.deps.tokens;
+  }
+
   /**
    * Creates the tickets for a paid order. Idempotent: a unique index on
    * (order, line) means a retry or a concurrent run never duplicates a ticket.
@@ -148,7 +153,7 @@ export class TicketsService {
 
   async qrSvg(ticketId: string, userId: string): Promise<string> {
     const ticket = await this.loadMine(ticketId, userId);
-    return QRCode.toString(this.deps.tokens.sign(ticket._id.toString()), {
+    return QRCode.toString(this.deps.tokens.sign(ticket._id.toString(), ticket.qrVersion ?? 0), {
       type: 'svg',
       margin: 1,
       errorCorrectionLevel: 'M',
@@ -166,6 +171,8 @@ export class TicketsService {
     const tickets = await TicketModel.find({
       orgId: order.orgId,
       orderId: order._id,
+      // Tickets the buyer transferred to someone else aren't theirs to receive.
+      userId: order.userId,
       status: 'valid',
     })
       .sort({ lineKey: 1 })
@@ -181,7 +188,7 @@ export class TicketsService {
       event: tickets[0]!.event,
       tickets: tickets.map((t) => ({
         id: t._id.toString(),
-        qr: this.deps.tokens.sign(t._id.toString()),
+        qr: this.deps.tokens.sign(t._id.toString(), t.qrVersion ?? 0),
         code: t.code,
         kind: t.kind,
         section: t.section,
@@ -288,6 +295,6 @@ export class TicketsService {
   }
 
   private out(t: StoredTicket) {
-    return toTicket(t, this.deps.tokens.sign(t._id.toString()));
+    return toTicket(t, this.deps.tokens.sign(t._id.toString(), t.qrVersion ?? 0));
   }
 }

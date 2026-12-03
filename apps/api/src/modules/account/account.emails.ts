@@ -6,7 +6,7 @@ import { escapeHtml } from '../tickets/email.js';
  * optionally one button. Every link is also printed as plain text, because
  * some mail clients strip or rewrite buttons.
  */
-function layout(input: {
+export function accountEmail(input: {
   to: string;
   subject: string;
   heading: string;
@@ -55,7 +55,7 @@ function layout(input: {
 const NOT_YOU = "If this wasn't you, change your password straight away and contact us.";
 
 export function verifyEmailMail(input: { to: string; name: string; url: string }): Mail {
-  return layout({
+  return accountEmail({
     to: input.to,
     subject: 'Confirm your email address',
     heading: 'Confirm your email address',
@@ -70,7 +70,7 @@ export function verifyEmailMail(input: { to: string; name: string; url: string }
 }
 
 export function resetPasswordMail(input: { to: string; name: string; url: string }): Mail {
-  return layout({
+  return accountEmail({
     to: input.to,
     subject: 'Reset your GatePass password',
     heading: 'Reset your password',
@@ -91,7 +91,7 @@ export function confirmNewEmailMail(input: {
   url: string;
   oldEmail: string;
 }): Mail {
-  return layout({
+  return accountEmail({
     to: input.to,
     subject: 'Confirm your new email address',
     heading: 'Confirm your new email address',
@@ -110,7 +110,7 @@ export function emailChangeRequestedMail(input: {
   name: string;
   newEmail: string;
 }): Mail {
-  return layout({
+  return accountEmail({
     to: input.to,
     subject: 'Email change requested on your GatePass account',
     heading: 'Email change requested',
@@ -124,7 +124,7 @@ export function emailChangeRequestedMail(input: {
 }
 
 export function emailChangedMail(input: { to: string; name: string; newEmail: string }): Mail {
-  return layout({
+  return accountEmail({
     to: input.to,
     subject: 'Your GatePass email address was changed',
     heading: 'Your email address was changed',
@@ -141,7 +141,7 @@ export function passwordChangedMail(input: {
   name: string;
   how: 'reset' | 'changed';
 }): Mail {
-  return layout({
+  return accountEmail({
     to: input.to,
     subject: 'Your GatePass password was changed',
     heading: 'Your password was changed',

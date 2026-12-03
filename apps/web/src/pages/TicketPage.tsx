@@ -4,12 +4,16 @@ import { ApiError, api } from '../api/client';
 import type { Ticket } from '../api/types';
 import { formatInZone } from '../lib/time';
 import { TicketStatus } from './TicketsPage';
+import { TransferTicket } from '../tickets/TransferTicket';
+import { WalletButtons } from '../tickets/WalletButtons';
 
 /** One ticket, with a large QR code to show at the entrance. */
 export function TicketPage() {
   const { ticketId = '' } = useParams();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // When the page opened: transfers close at the event's start.
+  const [openedAt] = useState(() => Date.now());
 
   useEffect(() => {
     let cancelled = false;
@@ -79,15 +83,21 @@ export function TicketPage() {
             staff can type in the code above.
           </p>
         )}
+        {usable && <WalletButtons ticketId={ticket.id} />}
         <dl className="ticket-meta">
           <dt>Holder</dt>
           <dd>{ticket.holderName}</dd>
-          <dt>Order</dt>
-          <dd>
-            <Link to={`/orders/${ticket.orderId}`}>{ticket.orderReference}</Link>
-          </dd>
+          {!ticket.transferred && (
+            <>
+              <dt>Order</dt>
+              <dd>
+                <Link to={`/orders/${ticket.orderId}`}>{ticket.orderReference}</Link>
+              </dd>
+            </>
+          )}
         </dl>
       </article>
+      {usable && Date.parse(ticket.event.startsAt) > openedAt && <TransferTicket ticket={ticket} />}
     </>
   );
 }

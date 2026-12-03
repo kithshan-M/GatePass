@@ -16,8 +16,21 @@ describe('ticket tokens', () => {
   it('signs and verifies', () => {
     const token = tokens.sign(id);
     expect(token).toMatch(/^GP1\.[a-f0-9]{24}\.[A-Za-z0-9_-]{22}$/);
-    expect(tokens.verify(token)).toBe(id);
-    expect(tokens.verify(`  ${token}\n`)).toBe(id);
+    expect(tokens.verify(token)).toEqual({ ticketId: id, version: 0 });
+    expect(tokens.verify(`  ${token}\n`)).toEqual({ ticketId: id, version: 0 });
+  });
+
+  it('re-issued codes carry their version, and each version signs differently', () => {
+    const v0 = tokens.sign(id);
+    const v2 = tokens.sign(id, 2);
+    expect(v2).toMatch(/^GP2\.[a-f0-9]{24}\.2\.[A-Za-z0-9_-]{22}$/);
+    expect(tokens.verify(v2)).toEqual({ ticketId: id, version: 2 });
+    // Bumping the version in an old code doesn't produce a valid one.
+    expect(tokens.verify(v2.replace('.2.', '.3.'))).toBeNull();
+    expect(tokens.verify(`GP2.${id}.2.${v0.split('.')[2]}`)).toBeNull();
+    for (const bad of [`GP2.${id}.0.x`, `GP2.${id}.01.x`, `GP2.${id}.-1.x`, `GP2.${id}.x`]) {
+      expect(tokens.verify(bad)).toBeNull();
+    }
   });
 
   it('rejects forged, altered and malformed tokens', () => {

@@ -32,6 +32,8 @@ export const RULES = {
   payoutLinks: { name: 'payout-links-user', limit: 20, windowMs: 15 * MINUTE, key: byUser },
   // Each quote can test a promo code: enough to try a few, not to guess them.
   quote: { name: 'quote-user', limit: 60, windowMs: 15 * MINUTE, key: byUser },
+  // Each sends an email to an address the sender chooses.
+  transfers: { name: 'transfers-user', limit: 10, windowMs: 60 * MINUTE, key: byUser },
 } satisfies Record<string, RateLimitRule>;
 
 /**
@@ -66,6 +68,10 @@ export function applyRateLimits(
   api.use('/events/:eventId/hold', limit(RULES.holds));
   api.post('/events/:eventId/checkout', limit(RULES.checkout));
   api.get('/events/:eventId/quote', limit(RULES.quote));
+  api.post('/tickets/:ticketId/transfer', limit(RULES.transfers));
+  api.post(['/transfers/preview', '/transfers/claim'], limit(RULES.accountLinks));
   api.post('/orders/:orderId/simulate', limit(RULES.payments));
   api.post('/orgs/:orgId/events/:eventId/check-in/scan', limit(RULES.scan));
+  // A sync carries up to 500 scans; door lists are large: both stay generous.
+  api.post('/orgs/:orgId/events/:eventId/check-in/sync', limit(RULES.scan));
 }

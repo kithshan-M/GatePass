@@ -22,13 +22,51 @@ interface AuthContextValue {
   reload(): Promise<void>;
 }
 
+/**
+ * The last profile the API confirmed, so a door scanner opened without a
+ * connection stays signed in. Only names and memberships: no tokens (those
+ * stay in httpOnly cookies). Cleared on sign-out and whenever the API says
+ * the session is gone.
+ */
+const ME_KEY = 'gp_me';
+const remember = (me: Me | null) => {
+  try {
+    if (me) localStorage.setItem(ME_KEY, JSON.stringify(me));
+    else localStorage.removeItem(ME_KEY);
+  } catch {
+    // Storage unavailable: offline sign-in just isn't remembered.
+  }
+};
+const remembered = (): Me | null => {
+  try {
+    const raw = localStorage.getItem(ME_KEY);
+    return raw ? (JSON.parse(raw) as Me) : null;
+  } catch {
+    return null;
+  }
+};
+
 async function fetchAuthState(): Promise<AuthState> {
   // Signed-out visitors: nothing to ask the API, so no 401s in the console.
-  if (!hasSessionHint()) return { status: 'anonymous' };
+  if (!hasSessionHint()) {
+    remember(null);
+    return { status: 'anonymous' };
+  }
   try {
-    return { status: 'authenticated', ...(await api<Me>('/auth/me')) };
+    const me = await api<Me>('/auth/me');
+    remember(me);
+    return { status: 'authenticated', ...me };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return { status: 'anonymous' };
+    if (err instanceof ApiError) {
+      if (err.status === 401) {
+        remember(null);
+        return { status: 'anonymous' };
+      }
+      throw err;
+    }
+    // No connection: carry on as the last confirmed user.
+    const me = remembered();
+    if (me) return { status: 'authenticated', ...me };
     throw err;
   }
 }
@@ -67,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await reload();
       },
       logout: async () => {
+        remember(null);
         await api('/auth/logout', { method: 'POST' });
         setState({ status: 'anonymous' });
       },

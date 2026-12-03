@@ -15,7 +15,7 @@ export interface Ticket {
   orgId: Types.ObjectId;
   eventId: Types.ObjectId;
   orderId: Types.ObjectId;
-  /** The buyer, who holds the ticket. */
+  /** Who holds the ticket: the buyer, or whoever it was transferred to. */
   userId: Types.ObjectId;
   /** Which part of the order this is, e.g. "seat:front/A-1" or "standing:pit:2". Unique per order. */
   lineKey: string;
@@ -37,6 +37,11 @@ export interface Ticket {
   checkedInAt: Date | null;
   /** The staff member who admitted the ticket. */
   checkedInBy: Types.ObjectId | null;
+  /**
+   * Bumped whenever the ticket is re-issued (a transfer), so earlier QR codes
+   * stop working. Missing on tickets from before it existed: that means 0.
+   */
+  qrVersion?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -69,6 +74,7 @@ const ticketSchema = new Schema<Ticket>(
     status: { type: String, enum: TICKET_STATUSES, required: true, default: 'valid' },
     checkedInAt: { type: Date, default: null },
     checkedInBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    qrVersion: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 );
@@ -119,5 +125,7 @@ export function toTicket(t: Ticket & { _id: Types.ObjectId }, qr: string) {
     orderReference: t.orderReference,
     eventId: t.eventId.toString(),
     event: t.event,
+    /** Re-issued to its holder by a transfer: the order belongs to someone else. */
+    transferred: (t.qrVersion ?? 0) > 0,
   };
 }

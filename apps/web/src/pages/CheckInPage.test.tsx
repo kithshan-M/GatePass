@@ -196,3 +196,112 @@ describe('CheckInPage', () => {
     expect(scans).toEqual([{ qr: 'GP1.abc.sig' }]);
   });
 });
+
+describe('CheckInPage offline', () => {
+  const doorList = {
+    event: {
+      id: 'e1',
+      title: 'Jazz Night',
+      startsAt: '2027-03-01T13:00:00.000Z',
+      endsAt: '2027-03-01T17:00:00.000Z',
+      timezone: 'Asia/Colombo',
+      venue: 'Lotus Hall',
+    },
+    generatedAt: '2027-03-01T12:00:00.000Z',
+    tickets: [
+      {
+        id: 't1',
+        code: 'T-7KQ2M9XD3P',
+        fingerprint: 'unused-in-this-test',
+        label: 'Front · Row A, Seat 1',
+        tierName: 'Front',
+        holderName: 'Alice',
+        checkedInAt: null,
+      },
+    ],
+  };
+
+  it('keeps admitting from the door list when the server is unreachable, then syncs', async () => {
+    let online = true;
+    const synced: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/v1/orgs/o1')
+          return json(200, { org: { id: 'o1', name: 'Jazz Fest', slug: 'jazz' }, role: 'staff' });
+        if (url === '/api/v1/orgs/o1/events/e1') return json(200, { event });
+        if (url === '/api/v1/orgs/o1/events/e1/check-in') return json(200, fakeSocket.overview);
+        if (url === '/api/v1/orgs/o1/events/e1/check-in/door-list') return json(200, doorList);
+        if (!online) throw new TypeError('Failed to fetch');
+        if (url === '/api/v1/orgs/o1/events/e1/check-in/sync') {
+          const body = JSON.parse(init!.body as string);
+          synced.push(...body.scans);
+          return json(200, {
+            // Another device let this ticket in first; only our admission is a conflict.
+            results: body.scans.map((s: { clientId: string; admitted: boolean }) => ({
+              clientId: s.clientId,
+              result: 'already_checked_in',
+              conflict: s.admitted,
+              message: 'Let in, but the ticket was already used: it may have been copied',
+              ticket: { id: 't1', label: 'Front · Row A, Seat 1', holderName: 'Alice' },
+            })),
+            stats: { total: 2, checkedIn: 1 },
+          });
+        }
+        return json(404, { error: { code: 'NOT_FOUND', message: 'Not found' } });
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/orgs/o1/events/e1/check-in']}>
+        <Routes>
+          <Route path="/orgs/:orgId/events/:eventId/check-in" element={<CheckInPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/1 tickets on this device/)).toBeTruthy();
+
+    // The connection drops; a typed code is decided on the device.
+    online = false;
+    typeCode('7kq2m9xd3p');
+    expect(await screen.findByText('Offline · will sync when back online')).toBeTruthy();
+    expect(screen.getByText('Admit')).toBeTruthy();
+    expect(screen.getByText('1 scan waiting to sync')).toBeTruthy();
+
+    // The same ticket again on this device: a repeat, not a second admission.
+    typeCode('T-7KQ2M9XD3P');
+    expect(await screen.findByText('Already checked in')).toBeTruthy();
+
+    // Back online: the queue goes up, and the server's verdicts come back.
+    online = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText('Check these offline admissions:')).toBeTruthy();
+    expect(screen.getByText(/may have been copied/)).toBeTruthy();
+    expect(screen.queryByText(/waiting to sync/)).toBeNull();
+    expect(synced).toHaveLength(2);
+    expect(synced[0]).toMatchObject({ ticketId: 't1', admitted: true });
+    expect(synced[1]).toMatchObject({ ticketId: 't1', admitted: false });
+  });
+
+  it('says plainly when there is no door list to fall back on', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/v1/orgs/o1')
+          return json(200, { org: { id: 'o1', name: 'Jazz Fest', slug: 'jazz' }, role: 'staff' });
+        if (url === '/api/v1/orgs/o1/events/e1') return json(200, { event });
+        if (url === '/api/v1/orgs/o1/events/e1/check-in') return json(200, fakeSocket.overview);
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/orgs/o1/events/e1/check-in']}>
+        <Routes>
+          <Route path="/orgs/:orgId/events/:eventId/check-in" element={<CheckInPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText('Ready to scan');
+    typeCode('T-7KQ2M9XD3P');
+    expect(await screen.findByText(/no door list for offline use yet/)).toBeTruthy();
+  });
+});

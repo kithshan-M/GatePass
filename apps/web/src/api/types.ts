@@ -229,6 +229,28 @@ export interface Ticket {
   orderReference: string;
   eventId: string;
   event: { title: string; startsAt: string; endsAt: string; venue: string; timezone: string };
+  /** Received from someone else: the order isn't the holder's. */
+  transferred?: boolean;
+}
+
+export interface TicketTransfer {
+  id: string;
+  toEmail: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+/** POST /transfers/preview */
+export interface TransferPreview {
+  fromName: string;
+  /** Masked, e.g. "c***@example.com". */
+  toEmail: string;
+  expiresAt: string;
+  ticket: {
+    label: string;
+    tierName: string | null;
+    event: { title: string; startsAt: string; endsAt: string; venue: string; timezone: string };
+  };
 }
 
 export interface CheckInStats {
