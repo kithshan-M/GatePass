@@ -5,6 +5,7 @@ import type { Venue, VenueSummary } from '../api/types';
 import { canManage, useOrg } from '../api/useOrg';
 import { Field } from '../components/Field';
 import { OrgNav } from '../components/OrgNav';
+import { VenueMark } from './VenuePage';
 import { useFormError } from '../components/useFormError';
 
 const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -51,19 +52,47 @@ export function VenuesPage() {
         </p>
       )}
       {venues && venues.length > 0 && (
-        <ul className="list">
-          {venues.map((venue) => (
-            <li key={venue.id}>
-              <div>
-                <Link to={`/orgs/${orgId}/venues/${venue.id}`}>{venue.name}</Link>
-                <div className="muted small">
-                  {venue.city}, {venue.country} · {venue.sectionCount}{' '}
-                  {venue.sectionCount === 1 ? 'section' : 'sections'}
+        <ul className="venue-grid">
+          {venues.map((venue) => {
+            const seatedShare =
+              venue.capacity.total === 0
+                ? 0
+                : Math.round((venue.capacity.seated / venue.capacity.total) * 100);
+            return (
+              <li key={venue.id} className="venue-card">
+                <div className="venue-card-top">
+                  <VenueMark />
+                  <div className="venue-card-text">
+                    <Link to={`/orgs/${orgId}/venues/${venue.id}`}>{venue.name}</Link>
+                    <span className="muted small">
+                      {venue.city}, {venue.country} · {venue.sectionCount}{' '}
+                      {venue.sectionCount === 1 ? 'section' : 'sections'}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <span className="muted">{venue.capacity.total.toLocaleString()} capacity</span>
-            </li>
-          ))}
+                <p className="venue-card-capacity">
+                  <strong>{venue.capacity.total.toLocaleString()}</strong> capacity
+                </p>
+                <div
+                  className="capacity-split"
+                  role="img"
+                  aria-label={`${venue.capacity.seated.toLocaleString()} seated, ${venue.capacity.standing.toLocaleString()} standing`}
+                >
+                  <span className="capacity-split-seated" style={{ width: `${seatedShare}%` }} />
+                </div>
+                <p className="muted small capacity-split-legend">
+                  <span>
+                    <i className="dot dot--seated" /> {venue.capacity.seated.toLocaleString()}{' '}
+                    seated
+                  </span>
+                  <span>
+                    <i className="dot dot--standing" /> {venue.capacity.standing.toLocaleString()}{' '}
+                    standing
+                  </span>
+                </p>
+              </li>
+            );
+          })}
         </ul>
       )}
       {canManage(org.role) && <CreateVenue orgId={orgId} />}

@@ -70,14 +70,29 @@ export function VenuePage() {
       <p className="breadcrumb">
         <Link to={`/orgs/${orgId}/venues`}>← {org.org.name} venues</Link>
       </p>
-      <div className="page-header">
-        <div>
+      <header className="venue-hero">
+        <VenueMark />
+        <div className="venue-hero-text">
           <h1>{venue.name}</h1>
           <p className="muted">
             {venue.address.line1}, {venue.address.city}, {venue.address.country} · {venue.timezone}
           </p>
         </div>
-      </div>
+        <dl className="venue-stats">
+          <div>
+            <dt>Capacity</dt>
+            <dd>{venue.capacity.total.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Seated</dt>
+            <dd>{venue.capacity.seated.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Standing</dt>
+            <dd>{venue.capacity.standing.toLocaleString()}</dd>
+          </div>
+        </dl>
+      </header>
 
       {manage ? (
         <SeatMapEditor
@@ -105,6 +120,24 @@ export function VenuePage() {
         <VenueDetails orgId={orgId} venue={venue} onSaved={(v) => setLoaded({ venue: v })} />
       )}
     </>
+  );
+}
+
+/** A venue: a stage facing rows of seats. */
+export function VenueMark() {
+  return (
+    <span className="venue-mark" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      >
+        <rect x="6" y="3" width="12" height="4" rx="1" />
+        <path d="M4 12h2M9 12h2M14 12h2M19 12h1M4 16h2M9 16h2M14 16h2M19 16h1M4 20h2M9 20h2M14 20h2M19 20h1" />
+      </svg>
+    </span>
   );
 }
 
@@ -162,8 +195,8 @@ function VenueDetails({
   }
 
   return (
-    <section className="card">
-      <h2>Venue details</h2>
+    <section className="card" aria-labelledby="venue-details-heading">
+      <h2 id="venue-details-heading">Venue details</h2>
       <form onSubmit={onSubmit} noValidate>
         {formError.message && (
           <p className="alert" role="alert">
