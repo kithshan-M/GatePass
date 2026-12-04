@@ -5,10 +5,11 @@ import {
   gridSeats,
   rowLabel,
   sectionBounds,
+  type Seat,
   type SeatMap,
   type Section,
 } from '@gatepass/seatmap';
-import { memo, useMemo, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { memo, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Tool } from './editorState';
 
 interface CanvasProps {
@@ -227,6 +228,53 @@ const SectionShape = memo(function SectionShape({
     [section],
   );
 
+  // Keyboard seat picking. The section is a single Tab stop (roving tabindex):
+  // arrow keys move between seats as they appear on screen, Home/End jump to
+  // the ends of the row, Enter or Space picks.
+  const keyboard = onSeatPick !== undefined && !editable;
+  const grid = useMemo(() => {
+    const rows = new Map<string, Seat[]>();
+    for (const seat of seats) {
+      if (removed.has(seat.key)) continue;
+      rows.set(seat.row, [...(rows.get(seat.row) ?? []), seat]);
+    }
+    return [...rows.values()].map((row) => row.sort((a, b) => a.x - b.x));
+  }, [seats, removed]);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const tabKey = focusKey ?? grid[0]?.[0]?.key ?? null;
+
+  function onSeatKeyDown(event: KeyboardEvent, seat: Seat, pickable: boolean) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (pickable) onSeatPick?.(seat.id);
+      return;
+    }
+    const r = grid.findIndex((row) => row.some((s) => s.key === seat.key));
+    if (r < 0) return;
+    const c = grid[r]!.findIndex((s) => s.key === seat.key);
+    // Up/down keep roughly the same horizontal position in rows of different lengths.
+    const nearest = (row: Seat[]) =>
+      row.reduce(
+        (best, s) => (Math.abs(s.x - seat.x) < Math.abs(best.x - seat.x) ? s : best),
+        row[0]!,
+      );
+    const target = {
+      ArrowLeft: grid[r]![c - 1],
+      ArrowRight: grid[r]![c + 1],
+      ArrowUp: grid[r - 1] ? nearest(grid[r - 1]!) : undefined,
+      ArrowDown: grid[r + 1] ? nearest(grid[r + 1]!) : undefined,
+      Home: grid[r]![0],
+      End: grid[r]!.at(-1),
+    }[event.key];
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setFocusKey(target.key);
+    const svg = (event.currentTarget as SVGElement).ownerSVGElement;
+    svg?.querySelector<SVGElement>(`[data-seat-id="${target.id}"]`)?.focus();
+  }
+
   const className = [
     'seatmap-section',
     `seatmap-color-${colorIndex === null ? 'none' : colorIndex % PALETTE_SIZE}`,
@@ -240,8 +288,14 @@ const SectionShape = memo(function SectionShape({
     <g
       className={className}
       tabIndex={editable ? 0 : undefined}
-      role={editable ? 'button' : undefined}
-      aria-label={editable ? `${section.name}, use arrow keys to move` : undefined}
+      role={editable ? 'button' : keyboard && section.kind === 'seated' ? 'group' : undefined}
+      aria-label={
+        editable
+          ? `${section.name}, use arrow keys to move`
+          : keyboard && section.kind === 'seated'
+            ? `${section.name} seats. Use the arrow keys to move between seats and Enter to pick one.`
+            : undefined
+      }
       aria-pressed={editable ? selected : undefined}
       onKeyDown={(e) => onKeyDown(e, section)}
       // On the group so a section can be grabbed by its seats too; seat
@@ -327,6 +381,15 @@ const SectionShape = memo(function SectionShape({
                 onPointerDown={(e) => onSeatDown(e, section.id, seat.key, state)}
                 onPointerEnter={(e) => onSeatEnter(e, section.id, seat.key)}
                 onClick={pickable ? () => onSeatPick(seat.id) : undefined}
+                {...(keyboard && {
+                  role: 'button',
+                  tabIndex: seat.key === tabKey ? 0 : -1,
+                  'aria-label': `Row ${seat.row}, seat ${seat.number}${seat.accessible ? ', accessible' : ''}, ${status ? STATUS_LABEL[status].toLowerCase() : 'available'}`,
+                  'aria-pressed': status === 'mine',
+                  'aria-disabled': !pickable,
+                  onKeyDown: (e: KeyboardEvent) => onSeatKeyDown(e, seat, pickable),
+                  onFocus: () => setFocusKey(seat.key),
+                })}
               >
                 <title>{`${section.name} · Row ${seat.row} · Seat ${seat.number}${state === 'accessible' ? ' · Accessible' : ''}${state === 'removed' ? ' · Removed' : ''}${status ? ` · ${STATUS_LABEL[status]}` : ''}`}</title>
               </circle>

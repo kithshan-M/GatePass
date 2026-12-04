@@ -1,0 +1,16 @@
+{
+  "name": "@gatepass/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests: a real browser against a running GatePass stack",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^20.19.43",
+    "typescript": "~6.0.3"
+  }
+}

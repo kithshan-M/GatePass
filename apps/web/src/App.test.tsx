@@ -26,7 +26,9 @@ describe('App routing', () => {
     vi.stubGlobal('fetch', fetchMock);
     renderAt('/orgs');
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Only the public site settings (for the demo banner): nothing that needs a session.
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url !== '/api/v1/payments/config')).toEqual([]);
   });
 
   it('sends visitors with an expired session to sign in', async () => {

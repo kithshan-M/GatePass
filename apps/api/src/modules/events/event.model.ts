@@ -1,9 +1,11 @@
 import { seatMapCapacity, type CapacitySummary, type SeatMap } from '@gatepass/seatmap';
 import { Schema, Types, model, type HydratedDocument } from 'mongoose';
 import { tenantScoped } from '../../lib/tenantScope.js';
+import type { TaxSettings } from '../orders/pricing.js';
 import {
   CATEGORIES,
   EVENT_STATUSES,
+  currentPrice,
   eventPhase,
   priceRange,
   publishIssues,
@@ -37,6 +39,10 @@ export interface Event {
   /** ISO 4217, e.g. "LKR". Tier prices are in its minor unit. */
   currency: string;
   maxTicketsPerOrder: number;
+  /** Added to each paid ticket at checkout, in minor units. Goes to the organizer. */
+  bookingFee: number;
+  /** Sales tax shown at checkout; added to the total unless prices include it. */
+  tax: TaxSettings | null;
   /**
    * This event's own copy of the venue seat map. Drafts can re-copy it from the
    * venue; once published it is frozen so venue edits can't change what's sold.
@@ -62,6 +68,13 @@ const tierSchema = new Schema<Tier>(
     description: { type: String },
     price: { type: Number, required: true, min: 0 },
     sectionIds: { type: [String], default: [] },
+    earlyBird: {
+      type: new Schema(
+        { price: { type: Number, required: true, min: 0 }, endsAt: { type: Date, required: true } },
+        { _id: false },
+      ),
+      default: null,
+    },
   },
   { _id: false },
 );
@@ -85,6 +98,18 @@ const eventSchema = new Schema<Event>(
     salesEndAt: { type: Date, default: null },
     currency: { type: String, required: true, uppercase: true, minlength: 3, maxlength: 3 },
     maxTicketsPerOrder: { type: Number, required: true, default: 10 },
+    bookingFee: { type: Number, default: 0, min: 0 },
+    tax: {
+      type: new Schema(
+        {
+          name: { type: String, required: true, maxlength: 30 },
+          rateBps: { type: Number, required: true, min: 1, max: 5000 },
+          inclusive: { type: Boolean, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
     seatMap: { type: Schema.Types.Mixed, required: true },
     venueSeatMapVersion: { type: Number, required: true },
     capacity: {
@@ -124,12 +149,15 @@ export function withCapacity(seatMap: SeatMap) {
   return { seatMap, capacity: seatMapCapacity(seatMap) };
 }
 
-function tiersOut(e: StoredEvent) {
+function tiersOut(e: StoredEvent, now: Date) {
   return e.tiers.map((t) => ({
     id: t.id,
     name: t.name,
     ...(t.description ? { description: t.description } : {}),
     price: t.price,
+    earlyBird: t.earlyBird ?? null,
+    /** The early-bird price while it lasts, otherwise `price`. */
+    currentPrice: currentPrice(t, now),
     sectionIds: t.sectionIds,
     capacity: tierCapacity(t, e.seatMap),
   }));
@@ -152,7 +180,9 @@ function common(e: StoredEvent, now: Date) {
     endsAt: e.endsAt,
     currency: e.currency,
     capacity: e.capacity,
-    priceRange: priceRange(e.tiers),
+    priceRange: priceRange(e.tiers, now),
+    bookingFee: e.bookingFee ?? 0,
+    tax: e.tax ?? null,
   };
 }
 
@@ -172,7 +202,7 @@ export function toOrgEvent(e: StoredEvent, now = new Date()) {
     maxTicketsPerOrder: e.maxTicketsPerOrder,
     seatMap: e.seatMap,
     venueSeatMapVersion: e.venueSeatMapVersion,
-    tiers: tiersOut(e),
+    tiers: tiersOut(e, now),
     publishedAt: e.publishedAt,
     cancelledAt: e.cancelledAt,
     cancelReason: e.cancelReason,
@@ -195,7 +225,7 @@ export function toPublicEvent(
     salesEndAt: e.salesEndAt ?? e.startsAt,
     maxTicketsPerOrder: e.maxTicketsPerOrder,
     seatMap: e.seatMap,
-    tiers: tiersOut(e),
+    tiers: tiersOut(e, now),
     cancelReason: e.status === 'cancelled' ? e.cancelReason : null,
     organizer: org,
   };

@@ -1,0 +1,29 @@
+# An isolated copy of the full stack for end-to-end and load tests: its own
+# containers, volumes and ports, so your development databases are never touched.
+#
+#   docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full up -d --build --wait
+#   ...run the tests against http://localhost:8180...
+#   docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full down -v
+#
+# Load tests register many users from one address and can't open verification
+# emails: start with RATE_LIMITS=false EMAIL_VERIFICATION_REQUIRED=false.
+
+services:
+  mongo:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  mailpit:
+    ports: !override ['8126:8025']
+  api:
+    ports: !reset []
+    environment:
+      CORS_ORIGINS: http://localhost:8180
+      APP_URL: http://localhost:8180
+      RATE_LIMITS: ${RATE_LIMITS:-true}
+      EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-true}
+  worker:
+    environment:
+      APP_URL: http://localhost:8180
+  web:
+    ports: !override ['8180:80']

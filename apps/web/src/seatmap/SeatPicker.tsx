@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError, api } from '../api/client';
-import type { Order, PublicEvent } from '../api/types';
+import type { Order, PublicEvent, Quote } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { TierLegend, tierColor } from '../components/events';
+import { PriceBreakdown } from '../components/PriceBreakdown';
 import { formatMoney } from '../lib/money';
 import { SeatMapCanvas, type SeatStatus } from './SeatMapCanvas';
 import { useLiveSeats } from './useLiveSeats';
 import { useMyHold, type Hold } from './useMyHold';
+import { promoQuery, useQuote } from './useQuote';
 
 /** Live seat selection for an event that is on sale. */
 export function SeatPicker({ event }: { event: PublicEvent }) {
@@ -22,12 +24,26 @@ export function SeatPicker({ event }: { event: PublicEvent }) {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   /** Same key while the selection is unchanged, so retries return the same order. */
   const checkoutKey = useRef<{ key: string; selection: string } | null>(null);
+  const [promoCode, setPromoCode] = useState<string | null>(null);
+  const { quote, promoError } = useQuote(event.id, my.hold, promoCode);
+
+  /** Checks a code against the current selection before using it. */
+  async function applyPromo(code: string): Promise<string | null> {
+    try {
+      await api<{ quote: Quote }>(`/events/${event.id}/quote${promoQuery(code)}`);
+      setPromoCode(code.trim().toUpperCase());
+      return null;
+    } catch (err) {
+      return err instanceof ApiError ? err.message : 'Could not check that code. Try again.';
+    }
+  }
 
   async function checkout() {
     if (!my.hold) return;
     const selection = JSON.stringify([
       my.hold.seats.map((s) => s.id),
       my.hold.standing.map((s) => [s.sectionId, s.quantity]),
+      promoCode,
     ]);
     if (checkoutKey.current?.selection !== selection) {
       checkoutKey.current = { key: crypto.randomUUID(), selection };
@@ -38,6 +54,7 @@ export function SeatPicker({ event }: { event: PublicEvent }) {
       const { order } = await api<{ order: Order }>(`/events/${event.id}/checkout`, {
         method: 'POST',
         headers: { 'Idempotency-Key': checkoutKey.current.key },
+        body: promoCode ? { promoCode } : {},
       });
       navigate(`/orders/${order.id}`);
     } catch (err) {
@@ -129,8 +146,7 @@ export function SeatPicker({ event }: { event: PublicEvent }) {
                     <div>
                       <strong>{section.name}</strong>
                       <div className="muted small">
-                        {tier &&
-                          (tier.price === 0 ? 'Free' : formatMoney(tier.price, event.currency))}
+                        {tier && <TierPrice tier={tier} currency={event.currency} />}
                         {left !== undefined && ` · ${left === 0 ? 'sold out' : `${left} left`}`}
                       </div>
                     </div>
@@ -169,6 +185,13 @@ export function SeatPicker({ event }: { event: PublicEvent }) {
             onCheckout={() => void checkout()}
             checkingOut={checkingOut}
             checkoutError={checkoutError}
+            quote={quote}
+            promo={{
+              code: promoCode,
+              error: promoError,
+              apply: applyPromo,
+              remove: () => setPromoCode(null),
+            }}
           />
           <p className="muted small">
             Pick up to {event.maxTicketsPerOrder} tickets. Click a seat again to let it go.
@@ -200,6 +223,8 @@ function HoldSummary({
   onCheckout,
   checkingOut,
   checkoutError,
+  quote,
+  promo,
 }: {
   hold: Hold | null;
   busy: boolean;
@@ -208,6 +233,13 @@ function HoldSummary({
   onCheckout: () => void;
   checkingOut: boolean;
   checkoutError: string | null;
+  quote: Quote | null;
+  promo: {
+    code: string | null;
+    error: string | null;
+    apply: (code: string) => Promise<string | null>;
+    remove: () => void;
+  };
 }) {
   if (!hold || hold.ticketCount === 0) {
     return (
@@ -228,7 +260,14 @@ function HoldSummary({
               {seat.section} · Row {seat.row}, Seat {seat.number}
               {seat.accessible && <span className="muted"> · Accessible</span>}
             </span>
-            <span>{formatMoney(seat.price, hold.currency)}</span>
+            <span>
+              {seat.tier?.regularPrice !== undefined && (
+                <span className="was-price">
+                  {formatMoney(seat.tier.regularPrice, hold.currency)}
+                </span>
+              )}
+              {formatMoney(seat.price, hold.currency)}
+            </span>
             <button
               type="button"
               className="link-button"
@@ -250,12 +289,23 @@ function HoldSummary({
           </li>
         ))}
       </ul>
-      <p className="hold-total">
-        <span>
-          {hold.ticketCount} {hold.ticketCount === 1 ? 'ticket' : 'tickets'}
-        </span>
-        <strong>{formatMoney(hold.subtotal, hold.currency)}</strong>
-      </p>
+      <PromoField promo={promo} disabled={busy || checkingOut} />
+      {quote ? (
+        <PriceBreakdown
+          pricing={quote.pricing}
+          total={quote.total}
+          currency={quote.currency}
+          promoCode={quote.promo?.code}
+          ticketCount={quote.ticketCount}
+        />
+      ) : (
+        <p className="hold-total">
+          <span>
+            {hold.ticketCount} {hold.ticketCount === 1 ? 'ticket' : 'tickets'}
+          </span>
+          <strong>{formatMoney(hold.subtotal, hold.currency)}</strong>
+        </p>
+      )}
       {checkoutError && (
         <p className="alert" role="alert">
           {checkoutError}
@@ -280,6 +330,87 @@ function HoldSummary({
         </button>
       </div>
     </div>
+  );
+}
+
+/** A tier's price, with the regular one struck through while an early-bird price applies. */
+function TierPrice({ tier, currency }: { tier: PublicEvent['tiers'][number]; currency: string }) {
+  const now = tier.currentPrice ?? tier.price;
+  if (now === 0) return <>Free</>;
+  return (
+    <>
+      {now < tier.price && <span className="was-price">{formatMoney(tier.price, currency)}</span>}
+      {formatMoney(now, currency)}
+      {now < tier.price && <span className="early-bird"> early bird</span>}
+    </>
+  );
+}
+
+function PromoField({
+  promo,
+  disabled,
+}: {
+  promo: {
+    code: string | null;
+    error: string | null;
+    apply: (code: string) => Promise<string | null>;
+    remove: () => void;
+  };
+  disabled: boolean;
+}) {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  if (promo.code) {
+    return (
+      <p className="small">
+        Promo code <strong>{promo.code}</strong>{' '}
+        <button type="button" className="link-button" disabled={disabled} onClick={promo.remove}>
+          Remove
+        </button>
+        {promo.error && (
+          <span role="alert" className="field-error">
+            {' '}
+            {promo.error}
+          </span>
+        )}
+      </p>
+    );
+  }
+  return (
+    <form
+      className="promo-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!value.trim()) return;
+        setChecking(true);
+        const problem = await promo.apply(value);
+        setChecking(false);
+        setError(problem);
+        if (!problem) setValue('');
+      }}
+    >
+      <div className="field">
+        <label htmlFor="promo-code">Promo code</label>
+        <input
+          id="promo-code"
+          value={value}
+          autoComplete="off"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'promo-code-error' : undefined}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      </div>
+      <button type="submit" className="button button--ghost" disabled={disabled || checking}>
+        {checking ? 'Checking…' : 'Apply'}
+      </button>
+      {error && (
+        <p id="promo-code-error" className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }
 

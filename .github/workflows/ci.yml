@@ -3,11 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    # Version tags (v1.2.3) publish versioned images.
+    tags: ['v*']
   pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull-request runs are cancelled; pushes to main finish, so a
+  # publish is never cut off halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -36,6 +40,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Dependency audit (high and critical)
+        run: npm audit --audit-level=high
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
@@ -56,9 +62,158 @@ jobs:
         run: |
           curl --fail --silent --show-error http://localhost:8080/ | grep -q '<div id="root">'
           curl --fail --silent --show-error http://localhost:8080/health/ready
+      - name: Security headers are served
+        run: |
+          headers=$(curl --fail --silent --show-error --head http://localhost:8080/)
+          echo "$headers" | grep -qi "^content-security-policy: .*frame-ancestors 'none'"
+          echo "$headers" | grep -qi '^x-content-type-options: nosniff'
+      - name: Deployment files are valid (deploy/)
+        run: |
+          cp deploy/.env.example deploy/.env
+          docker compose -f deploy/compose.yml --profile mongo config --quiet
+          rm deploy/.env
+          docker run --rm -e DOMAIN=tickets.example.com -e ACME_EMAIL=ops@example.com \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.10 caddy validate --config /etc/caddy/Caddyfile
       - name: Logs on failure
         if: failure()
         run: docker compose --profile full logs
       - name: Tear down
         if: always()
         run: docker compose --profile full down --volumes
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    needs: quality
+    env:
+      COMPOSE: docker compose -p gatepass-test -f docker-compose.yml -f docker-compose.test.yml --profile full
+      E2E_BASE_URL: http://localhost:8180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Start the stack (production images, simulated payments)
+        run: $COMPOSE up --build --detach --wait --wait-timeout 180
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm run test:e2e
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+      - name: Logs on failure
+        if: failure()
+        run: $COMPOSE logs
+      - name: Tear down
+        if: always()
+        run: $COMPOSE down --volumes
+
+  publish:
+    name: Publish ${{ matrix.image }} image
+    # Only pushes to main and version tags, and only once every check passed.
+    if: github.event_name == 'push'
+    needs: [quality, docker, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          # The worker runs the API image with a different command.
+          - image: api
+            dockerfile: apps/api/Dockerfile
+          - image: web
+            dockerfile: apps/web/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-${{ matrix.image }}
+          # sha-<full sha> always; latest + main from main; 1.2.3 and 1.2 from tags.
+          tags: |
+            type=sha,format=long
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # Signed build provenance and a software bill of materials.
+          provenance: mode=max
+          sbom: true
+
+  deploy:
+    name: Deploy to production
+    # Pushes to main only, after both images are published. Skipped until the
+    # server is configured (see deploy/README.md, "Automatic deploys").
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    needs: publish
+    runs-on: ubuntu-latest
+    # Secrets live in this environment. Add required reviewers to it on GitHub
+    # if every deploy should wait for a person to approve it.
+    environment:
+      name: production
+      url: https://${{ vars.DEPLOY_DOMAIN }}
+    # One deploy at a time; a newer push waits for the running one to finish.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/gatepass' }}
+      SSH_PORT: ${{ vars.DEPLOY_SSH_PORT || '22' }}
+      # The tag the publish job gave this commit's images.
+      IMAGE_TAG: sha-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          # The server's own host key, so a man-in-the-middle can't pose as it.
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host target\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
+            "$HOST" "$DEPLOY_USER" "$SSH_PORT" > ~/.ssh/config
+      - name: Upload the deployment files
+        # compose.yml, the Caddyfile and the script ship with every deploy, so the
+        # server always runs this commit's setup. .env stays on the server only.
+        run: scp -q deploy/compose.yml deploy/Caddyfile deploy/deploy.sh "target:$DEPLOY_PATH/"
+      - name: Deploy (rolls back automatically on failure)
+        run: |
+          # The path and tag are filled in here, on purpose, before the command runs on the server.
+          # shellcheck disable=SC2029
+          ssh target "sh '$DEPLOY_PATH/deploy.sh' '$IMAGE_TAG'"
+      - name: The live site answers
+        run: >-
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors
+          "https://${{ vars.DEPLOY_DOMAIN }}/health/ready"

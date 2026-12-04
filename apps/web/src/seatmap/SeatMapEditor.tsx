@@ -1,5 +1,5 @@
 import { seatMapCapacity, validateSeatMap, type SeatMap } from '@gatepass/seatmap';
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { MapSettingsPanel } from './MapSettingsPanel';
 import { SeatMapCanvas } from './SeatMapCanvas';
@@ -12,6 +12,24 @@ interface Props {
   onSave: (map: SeatMap) => Promise<SeatMap>;
   onReload: () => void;
 }
+
+/** Small line icons for the tools (decorative: each button is named by its text). */
+const TOOL_ICONS: Record<Tool, ReactNode> = {
+  select: <path d="M5 3l14 7-6 2-2 6z" />,
+  remove: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M8 8l8 8" />
+    </>
+  ),
+  accessible: (
+    <>
+      <circle cx="12" cy="4.5" r="1.8" />
+      <path d="M12 7v6h5l2 5M12 10h5" />
+      <path d="M9 11.5a5 5 0 1 0 6.5 6.5" />
+    </>
+  ),
+};
 
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'select', label: 'Move', hint: 'Select and drag sections' },
@@ -102,6 +120,18 @@ export function SeatMapEditor({ initialMap, onSave, onReload }: Props) {
               className={tool === t.id ? 'is-active' : undefined}
               onClick={() => setTool(t.id)}
             >
+              <svg
+                className="tool-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                {TOOL_ICONS[t.id]}
+              </svg>
               {t.label}
             </button>
           ))}
@@ -156,7 +186,7 @@ export function SeatMapEditor({ initialMap, onSave, onReload }: Props) {
         </aside>
       </div>
 
-      <div className="editor-footer">
+      <div className={`editor-footer${dirty ? ' is-dirty' : ''}`}>
         <p className="capacity" aria-live="polite">
           <strong>{capacity.total.toLocaleString()}</strong> capacity
           <span className="muted">
@@ -194,11 +224,11 @@ export function SeatMapEditor({ initialMap, onSave, onReload }: Props) {
         )}
         <div className="editor-footer-actions">
           {justSaved && !dirty && (
-            <span className="success" role="status">
+            <span className="save-state save-state--saved" role="status">
               Saved.
             </span>
           )}
-          {dirty && <span className="muted">Unsaved changes</span>}
+          {dirty && <span className="save-state save-state--dirty">Unsaved changes</span>}
           <button
             type="button"
             className="button button--ghost"

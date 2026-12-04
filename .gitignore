@@ -8,3 +8,8 @@ coverage/
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+# Playwright output
+test-results/
+playwright-report/
+# Local tool caches (e.g. PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright)
+.cache/

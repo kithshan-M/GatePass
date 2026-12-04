@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError, api } from '../api/client';
-import type { Order, OrderStatus, PaymentConfig } from '../api/types';
-import { SimulatedPayment, StripePayment } from '../checkout/payment';
+import type { Order, OrderStatus, PaymentConfig, Ticket } from '../api/types';
+import { PayHerePayment, SimulatedPayment, StripePayment } from '../checkout/payment';
 import { formatMoney } from '../lib/money';
 import { formatInZone } from '../lib/time';
+import { PriceBreakdown } from '../components/PriceBreakdown';
 import { Countdown } from '../seatmap/SeatPicker';
 
 const FAILURE: Record<string, string> = {
@@ -24,8 +25,12 @@ export function OrderPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [config, setConfig] = useState<PaymentConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Stripe adds redirect_status when a payment method sent the buyer away and back.
-  const [confirming, setConfirming] = useState(params.has('redirect_status'));
+  // Back from paying elsewhere: Stripe adds redirect_status, PayHere returns to
+  // ?payment=returned. Either way the API confirms the outcome, not the URL.
+  const [confirming, setConfirming] = useState(
+    params.has('redirect_status') || params.get('payment') === 'returned',
+  );
+  const leftPayHere = params.get('payment') === 'cancelled';
   const pollStarted = useRef(0);
 
   const fetchOrder = useCallback(
@@ -123,24 +128,56 @@ export function OrderPage() {
               ),
             )}
           </ul>
-          <p className="hold-total">
-            <span>
-              {order.ticketCount} {order.ticketCount === 1 ? 'ticket' : 'tickets'}
-            </span>
-            <strong>{order.total === 0 ? 'Free' : formatMoney(order.total, order.currency)}</strong>
-          </p>
+          {order.total === 0 && order.pricing.subtotal === 0 ? (
+            <p className="hold-total">
+              <span>
+                {order.ticketCount} {order.ticketCount === 1 ? 'ticket' : 'tickets'}
+              </span>
+              <strong>Free</strong>
+            </p>
+          ) : (
+            <PriceBreakdown
+              pricing={order.pricing}
+              total={order.total}
+              currency={order.currency}
+              promoCode={order.promoCode}
+              ticketCount={order.ticketCount}
+            />
+          )}
+          {order.refunds.length > 0 && (
+            <div className="refund-list">
+              <h3>Refunds</h3>
+              <ul>
+                {order.refunds.map((r) => (
+                  <li key={r.id}>
+                    <strong>{formatMoney(r.amount, order.currency)}</strong> for {r.tickets}{' '}
+                    {r.tickets === 1 ? 'ticket' : 'tickets'} · {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
 
         {pending && !confirming && (
           <section className="card" aria-labelledby="payment-heading">
             <h2 id="payment-heading">Payment</h2>
             <Countdown expiresAt={order.expiresAt} label="Complete payment within" />
+            {leftPayHere && !order.payment.lastError && (
+              <p className="notice" role="status">
+                You left PayHere without paying. You can try again.
+              </p>
+            )}
             {order.payment.lastError && (
               <p className="alert" role="alert">
                 {order.payment.lastError} Please try again.
               </p>
             )}
-            {config.provider === 'stripe' && config.publishableKey && order.payment.clientSecret ? (
+            {config.provider === 'payhere' ? (
+              <PayHerePayment order={order} demo={config.demo} />
+            ) : config.provider === 'stripe' &&
+              config.publishableKey &&
+              order.payment.clientSecret ? (
               <StripePayment
                 order={order}
                 publishableKey={config.publishableKey}
@@ -158,8 +195,84 @@ export function OrderPage() {
             </button>
           </section>
         )}
+
+        {order.status === 'paid' && order.ticketCount > 0 && <OrderTickets orderId={order.id} />}
       </div>
     </div>
+  );
+}
+
+/** A paid order's tickets, with a way to get the email again. */
+function OrderTickets({ orderId }: { orderId: string }) {
+  const [tickets, setTickets] = useState<Ticket[] | null>(null);
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ tickets: Ticket[] }>(`/tickets?orderId=${orderId}`).then(
+      (res) => !cancelled && setTickets(res.tickets),
+      () => !cancelled && setTickets([]),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId]);
+
+  async function resend() {
+    setSending(true);
+    setMessage(null);
+    try {
+      await api(`/orders/${orderId}/resend-tickets`, { method: 'POST' });
+      setMessage({ text: 'Sent. Check your inbox in a minute.', error: false });
+    } catch (err) {
+      setMessage({
+        text: err instanceof ApiError ? err.message : 'Could not send the email.',
+        error: true,
+      });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="tickets-heading">
+      <h2 id="tickets-heading">Your tickets</h2>
+      {tickets === null ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <ul className="list compact">
+          {tickets.map((t) => (
+            <li key={t.id}>
+              <Link to={`/tickets/${t.id}`}>{t.label}</Link>
+              <span className="muted small ticket-code">{t.code}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">We also emailed them to you.</p>
+      <div className="form-actions">
+        <Link to="/tickets" className="button">
+          Open my tickets
+        </Link>
+        <button
+          type="button"
+          className="link-button"
+          disabled={sending}
+          onClick={() => void resend()}
+        >
+          {sending ? 'Sending…' : 'Email my tickets again'}
+        </button>
+      </div>
+      {message && (
+        <p
+          className={message.error ? 'alert' : 'success'}
+          role={message.error ? 'alert' : 'status'}
+        >
+          {message.text}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -168,6 +281,7 @@ const HEADINGS: Record<Exclude<OrderStatus, 'pending_payment'>, string> = {
   failed: 'Payment refunded',
   expired: 'This order expired',
   cancelled: 'Order cancelled',
+  refunded: 'Order refunded',
 };
 
 function Outcome({ order, confirming }: { order: Order; confirming: boolean }) {
@@ -189,14 +303,23 @@ function Outcome({ order, confirming }: { order: Order; confirming: boolean }) {
       <p className={order.status === 'paid' ? 'success-panel' : 'notice'} role="status">
         {order.status === 'paid' && (
           <>
-            Payment received. Your order reference is <strong>{order.reference}</strong>.{' '}
-            <Link to="/orders">See all your orders</Link>.
+            Payment received. Your order reference is <strong>{order.reference}</strong>. Your
+            tickets are below, and on their way to your inbox.
           </>
         )}
         {order.status === 'failed' && (
           <>
             {FAILURE[order.failureReason ?? ''] ?? 'The order could not be completed.'}{' '}
             {order.refundedAt && 'Your payment has been refunded in full.'}
+          </>
+        )}
+        {order.status === 'refunded' && (
+          <>
+            {order.total > 0
+              ? 'The organizer refunded this order in full; it can take 5–10 business days to reach your account.'
+              : 'The organizer cancelled this order.'}{' '}
+            {order.refundReason && <>Reason: {order.refundReason}. </>}
+            The tickets no longer admit entry.{' '}
           </>
         )}
         {order.status === 'expired' && 'Payment was not completed in time. No money was taken.'}

@@ -35,6 +35,13 @@ export interface Tier {
   price: number;
   /** Seat map sections sold at this price. Each section belongs to exactly one tier. */
   sectionIds: string[];
+  /** A lower price until a cutoff, after which `price` applies. */
+  earlyBird?: { price: number; endsAt: Date } | null;
+}
+
+/** What a ticket in this tier costs right now: the early-bird price until its cutoff. */
+export function currentPrice(tier: Pick<Tier, 'price' | 'earlyBird'>, now = new Date()): number {
+  return tier.earlyBird && now < tier.earlyBird.endsAt ? tier.earlyBird.price : tier.price;
 }
 
 export interface EventTiming {
@@ -167,6 +174,9 @@ export function publishIssues(e: PublishCheck, now = new Date()): string[] {
   }
   for (const tier of e.tiers) {
     if (tier.sectionIds.length === 0) issues.push(`The "${tier.name}" tier has no sections.`);
+    if (tier.earlyBird && tier.earlyBird.endsAt > e.startsAt) {
+      issues.push(`The "${tier.name}" tier's early-bird price must end before the event starts.`);
+    }
   }
   return issues;
 }
@@ -187,9 +197,9 @@ export function tierCapacity(tier: Tier, seatMap: SeatMap): number {
   }, 0);
 }
 
-export function priceRange(tiers: Tier[]): { min: number; max: number } | null {
+export function priceRange(tiers: Tier[], now = new Date()): { min: number; max: number } | null {
   if (tiers.length === 0) return null;
-  const prices = tiers.map((t) => t.price);
+  const prices = tiers.map((t) => currentPrice(t, now));
   return { min: Math.min(...prices), max: Math.max(...prices) };
 }
 

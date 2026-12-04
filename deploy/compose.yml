@@ -1,0 +1,107 @@
+# GatePass production stack for a single server. See README.md in this folder.
+#
+#   cp .env.example .env   # then fill it in
+#   docker compose pull
+#   docker compose up -d
+#
+# To run MongoDB on this server instead of a managed database such as MongoDB
+# Atlas, set COMPOSE_PROFILES=mongo in .env.
+
+# Distinct from the development stack's name ("gatepass"), so running both on
+# one machine can never touch the other's containers or data.
+name: gatepass-prod
+
+# Keep container logs from filling the disk: 5 files of 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+# The API and the background worker run the same image.
+x-api: &api
+  image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}-api:${IMAGE_TAG:?set IMAGE_TAG in .env}
+  restart: unless-stopped
+  env_file: .env
+  depends_on:
+    redis:
+      condition: service_healthy
+  logging: *logging
+
+services:
+  # The only service reachable from the internet. Gets and renews HTTPS
+  # certificates from Let's Encrypt by itself.
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp' # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates: keep this volume
+      - caddy-config:/config
+    depends_on: [api, web]
+    logging: *logging
+
+  # The React app, served by nginx with the security headers.
+  web:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}-web:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    <<: *api
+    environment:
+      # Jobs run in the worker, so the API only answers requests.
+      RUN_WORKERS: 'false'
+
+  # Payment confirmation, ticket issuing and emails, hold expiry, refunds.
+  # More of them: docker compose up -d --scale worker=2
+  worker:
+    <<: *api
+    command: ['node', 'apps/api/dist/worker.js']
+    # The image's healthcheck probes the API's HTTP port, which the worker doesn't open.
+    healthcheck:
+      disable: true
+
+  # Seat holds, job queues and rate limits.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # appendonly: queued jobs survive a restart. noeviction: Redis must never
+    # silently drop job or hold keys when memory runs short.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+
+  # Optional: MongoDB on this server (--profile mongo). Set
+  # MONGO_URI=mongodb://mongo:27017/gatepass and back it up (see README.md).
+  mongo:
+    image: mongo:7
+    profiles: ['mongo']
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping").ok']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
+  redis-data:
+  mongo-data:

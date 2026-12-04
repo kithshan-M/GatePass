@@ -28,12 +28,28 @@ export interface CreateEventInput {
 }
 
 /** Fields that are frozen once tickets can be sold. */
-const LOCKED_AFTER_PUBLISH = ['tiers', 'currency'] as const;
+const LOCKED_AFTER_PUBLISH = ['tiers', 'currency', 'bookingFee', 'tax'] as const;
 
 const CHANGED_WHILE_EDITING =
   'This event was changed by someone else while you were editing. Reload and try again.';
 
 export class EventsService {
+  constructor(
+    private readonly hooks: {
+      /** Runs after an event is cancelled; refunds buyers (queued as a job). */
+      onCancelled?: (orgId: string, eventId: string) => Promise<void>;
+      /** Why the organization can't take payments yet, or null (see PayoutsService). */
+      payoutsNotReady?: (orgId: string, currency: string) => Promise<string | null>;
+    } = {},
+  ) {}
+
+  /** Paid events need somewhere to send the money before they can be published. */
+  private async payoutIssues(orgId: string, event: Pick<Event, 'status' | 'tiers' | 'currency'>) {
+    if (event.status !== 'draft' || !event.tiers.some((t) => t.price > 0)) return [];
+    const reason = await this.hooks.payoutsNotReady?.(orgId, event.currency);
+    return reason ? [reason] : [];
+  }
+
   async list(orgId: string, filter: { status?: EventStatus }) {
     const events = await EventModel.find({
       orgId,
@@ -51,8 +67,10 @@ export class EventsService {
     const venue = await VenueModel.findOne({ orgId, _id: event.venueId })
       .select({ seatMapVersion: 1 })
       .lean();
+    const shown = toOrgEvent(event);
     return {
-      ...toOrgEvent(event),
+      ...shown,
+      publishIssues: [...shown.publishIssues, ...(await this.payoutIssues(orgId, event))],
       // Drafts can pull in venue seat map changes; show when there are some.
       venueSeatMapChanged:
         event.status === 'draft' &&
@@ -95,7 +113,7 @@ export class EventsService {
       const locked = LOCKED_AFTER_PUBLISH.filter((field) => input[field] !== undefined);
       if (locked.length > 0) {
         throw new ConflictError(
-          `Ticket tiers and currency cannot change after publishing (${locked.join(', ')})`,
+          `Prices, fees, tax and currency cannot change after publishing (${locked.join(', ')})`,
           { fields: locked },
         );
       }
@@ -163,7 +181,7 @@ export class EventsService {
     if (event.status !== 'draft') throw new ConflictError(`This event is already ${event.status}`);
 
     const now = new Date();
-    const issues = publishIssues(event, now);
+    const issues = [...publishIssues(event, now), ...(await this.payoutIssues(orgId, event))];
     if (issues.length > 0) {
       throw validationFailed(
         issues.map((message) => ({ path: '', message })),
@@ -194,6 +212,8 @@ export class EventsService {
       { returnDocument: 'after' },
     ).lean();
     if (!updated) throw new ConflictError(CHANGED_WHILE_EDITING);
+    // The event is cancelled either way; if queuing fails, the job can be re-queued later.
+    await this.hooks.onCancelled?.(orgId, eventId);
     return toOrgEvent(updated);
   }
 

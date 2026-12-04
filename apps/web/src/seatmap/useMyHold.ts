@@ -7,7 +7,7 @@ export interface HeldSeat {
   row: string;
   number: number;
   accessible: boolean;
-  tier: { id: string; name: string; price: number } | null;
+  tier: HeldTier | null;
   price: number;
 }
 
@@ -15,9 +15,18 @@ export interface HeldStanding {
   sectionId: string;
   section: string;
   quantity: number;
-  tier: { id: string; name: string; price: number } | null;
+  tier: HeldTier | null;
   unitPrice: number;
   price: number;
+}
+
+/** A held ticket's tier and price; `regularPrice` is set while an early-bird price applies. */
+export interface HeldTier {
+  id: string;
+  name: string;
+  price: number;
+  regularPrice?: number;
+  earlyBirdEndsAt?: string;
 }
 
 export interface Hold {

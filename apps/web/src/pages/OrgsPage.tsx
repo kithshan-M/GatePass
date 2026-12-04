@@ -35,16 +35,30 @@ export function OrgsPage() {
 
   return (
     <>
-      <h1>Your organizations</h1>
+      <div className="page-title">
+        <h1>Your organizations</h1>
+        <p className="muted">Each organization has its own events, venues, team and payouts.</p>
+      </div>
       {state.memberships.length === 0 ? (
         <p className="muted">
           You are not part of any organization yet. Create one to start selling tickets.
         </p>
       ) : (
-        <ul className="list">
+        <ul className="org-grid">
           {state.memberships.map(({ org, role }) => (
-            <li key={org.id}>
-              <Link to={`/orgs/${org.id}`}>{org.name}</Link>
+            <li key={org.id} className="org-card">
+              <span className="org-avatar" aria-hidden="true">
+                {org.name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0]?.toUpperCase())
+                  .join('')}
+              </span>
+              <div className="org-card-text">
+                <Link to={`/orgs/${org.id}`}>{org.name}</Link>
+                <span className="muted small">/{org.slug}</span>
+              </div>
               <span className={`badge badge--${role}`}>{role}</span>
             </li>
           ))}

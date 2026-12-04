@@ -4,7 +4,7 @@ import { ConflictError, UnauthorizedError } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
 import { isDuplicateKeyError } from '../../lib/mongoErrors.js';
 import { getDummyHash, hashPassword, verifyPassword } from '../../lib/password.js';
-import { UserModel, toPublicUser, type PublicUser } from '../users/user.model.js';
+import { UserModel, toPublicUser, type Locale, type PublicUser } from '../users/user.model.js';
 import { SessionModel } from './session.model.js';
 import { generateRefreshToken, hashToken, type AccessTokenSigner } from './tokens.js';
 
@@ -19,7 +19,12 @@ export interface AuthResult {
   tokens: IssuedTokens;
 }
 
-interface ClientMeta {
+/** A correct password for an account with two-step sign-in: a code comes next. */
+export interface SecondStepNeeded {
+  twoFactorUserId: string;
+}
+
+export interface ClientMeta {
   userAgent?: string;
 }
 
@@ -48,7 +53,7 @@ export class AuthService {
   async login(
     input: { email: string; password: string },
     meta: ClientMeta = {},
-  ): Promise<AuthResult> {
+  ): Promise<AuthResult | SecondStepNeeded> {
     const user = await UserModel.findOne({ email: input.email }).select('+passwordHash');
     // Always run a hash comparison so response time does not reveal whether the email exists.
     const valid = await verifyPassword(
@@ -56,6 +61,7 @@ export class AuthService {
       user?.passwordHash ?? (await getDummyHash()),
     );
     if (!user || !valid) throw new UnauthorizedError('Invalid email or password');
+    if (user.twoFactorEnabledAt) return { twoFactorUserId: user._id.toString() };
     return { user: toPublicUser(user), tokens: await this.startSession(user._id, meta) };
   }
 
@@ -106,8 +112,48 @@ export class AuthService {
 
   async getUser(userId: string): Promise<PublicUser> {
     const user = await UserModel.findById(userId);
+    // A deleted account's last access token (good for up to 15 minutes) gets nothing.
+    if (!user || user.deletedAt) throw new UnauthorizedError();
+    return toPublicUser(user);
+  }
+
+  /** Starts a new session for a user who proved who they are another way (e.g. a reset link). */
+  async signIn(userId: Types.ObjectId | string, meta: ClientMeta = {}): Promise<AuthResult> {
+    const user = await UserModel.findById(userId);
+    if (!user || user.deletedAt) throw new UnauthorizedError();
+    return { user: toPublicUser(user), tokens: await this.startSession(user._id, meta) };
+  }
+
+  /** True when `password` is the user's current password. */
+  async checkPassword(userId: string, password: string): Promise<boolean> {
+    const user = await UserModel.findById(userId).select('+passwordHash');
+    // Hash even for a missing user, like login, so timing reveals nothing.
+    const valid = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
+    return user !== null && valid;
+  }
+
+  async setLocale(userId: string, locale: Locale | null): Promise<PublicUser> {
+    const user = await UserModel.findOneAndUpdate(
+      { _id: userId, deletedAt: null },
+      { $set: { locale } },
+      { returnDocument: 'after' },
+    );
     if (!user) throw new UnauthorizedError();
     return toPublicUser(user);
+  }
+
+  async setPassword(userId: Types.ObjectId | string, password: string): Promise<void> {
+    const passwordHash = await hashPassword(password);
+    await UserModel.updateOne({ _id: userId }, { $set: { passwordHash } });
+  }
+
+  /**
+   * Signs the user out on every device: no refresh token of theirs works any
+   * more. Access tokens already issued stay valid until they expire (at most
+   * ACCESS_TOKEN_TTL_SECONDS, 15 minutes by default).
+   */
+  async revokeAllSessions(userId: Types.ObjectId | string): Promise<void> {
+    await SessionModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } });
   }
 
   private startSession(userId: Types.ObjectId, meta: ClientMeta): Promise<IssuedTokens> {

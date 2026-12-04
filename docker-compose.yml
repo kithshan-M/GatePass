@@ -1,5 +1,6 @@
-# Local development (default): only the databases start. Run the API and web app with npm.
+# Local development (default): the databases and Mailpit start. Run the API and web app with npm.
 #   docker compose up -d
+#   Emails the app sends locally: http://localhost:8025
 #
 # Whole stack in containers (stop `npm run dev:*` first; it needs ports 4000 and 8080):
 #   docker compose --profile full up --build
@@ -17,6 +18,11 @@ x-api-env: &api-env
   COOKIE_SECURE: 'false'
   # No Stripe keys locally, so payments are simulated. Never set this on a public deployment.
   ALLOW_SIMULATED_PAYMENTS: 'true'
+  # Development-only secret for ticket QR codes.
+  TICKET_SIGNING_SECRET: compose-dev-ticket-secret-change-me-0123456789
+  # Emails go to Mailpit: read them at http://localhost:8025
+  SMTP_URL: smtp://mailpit:1025
+  APP_URL: http://localhost:8080
 
 services:
   mongo:
@@ -45,6 +51,16 @@ services:
       timeout: 3s
       retries: 5
 
+  # Catches every email sent locally; nothing leaves your machine.
+  # Inbox: http://localhost:8025, SMTP: localhost:1025
+  mailpit:
+    image: axllent/mailpit:v1.20
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+    environment:
+      MP_MAX_MESSAGES: 500
+
   api:
     profiles: ['full']
     build:
@@ -62,8 +78,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
-  # Payment webhooks, order expiry and the seat-hold sweeper. Scale it
+  # Payment webhooks, order expiry, ticket issuing and emails, and the seat-hold sweeper. Scale it
   # independently of the API: docker compose --profile full up --scale worker=2
   worker:
     profiles: ['full']
@@ -80,6 +98,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   web:
     profiles: ['full']
