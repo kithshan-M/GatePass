@@ -10,7 +10,7 @@ import {
   type VenueSummary,
 } from '../api/types';
 import { canManage, useOrg } from '../api/useOrg';
-import { EventWhen, PhaseBadge, priceLabel } from '../components/events';
+import { DateTile, EventWhen, PhaseBadge, priceLabel } from '../components/events';
 import { Field } from '../components/Field';
 import { OrgNav } from '../components/OrgNav';
 import { useFormError } from '../components/useFormError';
@@ -56,7 +56,6 @@ export function OrgEventsPage() {
 
   return (
     <>
-      <h1>{org.org.name}</h1>
       <OrgNav orgId={orgId} orgName={org.org.name} role={org.role} />
       <div className="page-header">
         <h2>Events</h2>
@@ -83,10 +82,11 @@ export function OrgEventsPage() {
       {events === null && !error && <p className="muted">Loading events…</p>}
       {events?.length === 0 && <p className="muted">No events here yet.</p>}
       {events && events.length > 0 && (
-        <ul className="list">
+        <ul className="list event-rows">
           {events.map((event) => (
-            <li key={event.id}>
-              <div>
+            <li key={event.id} className={`category--${event.category}`}>
+              <DateTile iso={event.startsAt} timeZone={event.venue.timezone} />
+              <div className="event-row-text">
                 <Link to={`/orgs/${orgId}/events/${event.id}`}>{event.title}</Link>
                 <div className="muted small">
                   <EventWhen event={event} /> · {event.venue.name}

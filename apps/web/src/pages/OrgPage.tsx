@@ -4,6 +4,7 @@ import { ApiError, api } from '../api/client';
 import { ROLES, type Member, type Org, type Role } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Field } from '../components/Field';
+import { OrgDashboard } from '../components/OrgDashboard';
 import { OrgNav } from '../components/OrgNav';
 import { useFormError } from '../components/useFormError';
 
@@ -102,19 +103,17 @@ export function OrgPage() {
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>{org.name}</h1>
-          <p className="muted">
-            /{org.slug} · your role: <span className={`badge badge--${role}`}>{role}</span>
-          </p>
-        </div>
-        <button type="button" className="button button--ghost" onClick={leave}>
-          Leave organization
-        </button>
-      </div>
-
-      <OrgNav orgId={orgId} orgName={org.name} role={role} />
+      <OrgNav
+        orgId={orgId}
+        orgName={org.name}
+        role={role}
+        subtitle={`/${org.slug}`}
+        actions={
+          <button type="button" className="button button--ghost button--small" onClick={leave}>
+            Leave organization
+          </button>
+        }
+      />
 
       {actionError && (
         <p className="alert" role="alert">
@@ -136,8 +135,11 @@ export function OrgPage() {
         </div>
       )}
 
-      {isManager(role) ? (
+      <OrgDashboard orgId={orgId} role={role} />
+
+      {isManager(role) && (
         <>
+          <h2 className="section-title">Team and settings</h2>
           <RenameOrg
             org={org}
             onSaved={async (updated) => {
@@ -236,8 +238,6 @@ export function OrgPage() {
             />
           )}
         </>
-      ) : restrictedFrom ? null : (
-        <p className="muted">You are staff here. Event check-in tools will appear on this page.</p>
       )}
     </>
   );

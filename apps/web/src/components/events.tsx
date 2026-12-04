@@ -33,7 +33,7 @@ export function EventWhen({ event }: { event: Pick<EventSummary, 'startsAt' | 'v
 }
 
 /** The event's day as a calendar tile, in the venue's time zone. */
-function DateTile({ iso, timeZone }: { iso: string; timeZone: string }) {
+export function DateTile({ iso, timeZone }: { iso: string; timeZone: string }) {
   const { intlLocale } = useT();
   const part = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(intlLocale, { timeZone, ...options }).format(new Date(iso));

@@ -178,16 +178,12 @@ export function AuditLogPage() {
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Audit log</h1>
-          <p className="muted">
-            Who refunded, cancelled, or changed members and settings in {org.org.name}. Entries
-            can&apos;t be edited or deleted.
-          </p>
-        </div>
-      </div>
       <OrgNav orgId={orgId} orgName={org.org.name} role={org.role} />
+      <h2>Audit log</h2>
+      <p className="muted">
+        Who refunded, cancelled, or changed members and settings in {org.org.name}. Entries
+        can&apos;t be edited or deleted.
+      </p>
 
       {!canManage(org.role) ? (
         <p className="alert" role="alert">

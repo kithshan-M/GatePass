@@ -209,7 +209,11 @@ test('an owner connects a payout account', async ({ page }) => {
   const orgId: string = (await api(request, 'post', '/orgs', { name: `Payout Org ${run}` })).org.id;
 
   await page.goto(`/orgs/${orgId}`);
-  await page.getByRole('link', { name: 'Payouts' }).click();
+  // The organization's tabs (the dashboard has a Payouts shortcut too).
+  await page
+    .getByRole('navigation', { name: `Payout Org ${run}` })
+    .getByRole('link', { name: 'Payouts' })
+    .click();
   await page.getByLabel('Country of your bank account').selectOption('GB');
   await page.getByRole('button', { name: 'Set up payouts' }).click();
   // The test stack simulates payments, so this stands in for Stripe's form.

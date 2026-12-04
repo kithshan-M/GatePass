@@ -119,7 +119,6 @@ export function PayoutsPage() {
 
   return (
     <>
-      <h1>{org.org.name}</h1>
       <OrgNav orgId={orgId} orgName={org.org.name} role={org.role} />
       <h2>Payouts</h2>
       {!allowed && <p className="muted">Payouts are available to admins and owners.</p>}

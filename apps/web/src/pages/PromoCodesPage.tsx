@@ -82,7 +82,6 @@ export function PromoCodesPage() {
 
   return (
     <>
-      <h1>{org.org.name}</h1>
       <OrgNav orgId={orgId} orgName={org.org.name} role={org.role} />
       <h2>Promo codes</h2>
       {!allowed && <p className="muted">Promo codes are available to admins and owners.</p>}

@@ -41,7 +41,6 @@ export function ReportsPage() {
 
   return (
     <>
-      <h1>{org.org.name}</h1>
       <OrgNav orgId={orgId} orgName={org.org.name} role={org.role} />
       <h2>Reports</h2>
       {!allowed && <p className="muted">Reports are available to admins and owners.</p>}

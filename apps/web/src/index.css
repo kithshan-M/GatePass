@@ -856,32 +856,6 @@ input[aria-invalid='true']:focus {
   margin: 0.5rem 0 0.75rem;
 }
 
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.segmented button {
-  font: inherit;
-  font-size: 0.9rem;
-  background: transparent;
-  color: var(--fg);
-  border: none;
-  padding: 0.35rem 0.8rem;
-  cursor: pointer;
-}
-
-.segmented button + button {
-  border-left: 1px solid var(--border);
-}
-
-.segmented button.is-active {
-  background: var(--accent);
-  color: var(--accent-fg);
-}
-
 .editor-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 19rem;
@@ -2022,46 +1996,6 @@ textarea:disabled {
 
 /* ---------- Reports ---------- */
 
-.stat-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 1rem;
-  margin: 1rem 0 1.5rem;
-}
-
-.stat-tile {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1rem;
-}
-
-.stat-tile p {
-  margin: 0;
-}
-
-.stat-label {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.stat-value {
-  font-size: 1.6rem;
-  font-weight: 600;
-  margin-top: 0.25rem !important;
-}
-
-/* The one number a view leads with. Same sans as everything else. */
-.stat-tile--hero .stat-value {
-  font-size: 3rem;
-  line-height: 1.1;
-}
-
-.stat-detail {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
 .report-grid {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -2950,4 +2884,528 @@ textarea:disabled {
   .cta-band {
     padding: 1.75rem 1.5rem;
   }
+}
+
+/* ==========================================================================
+   Organizer area: header, dashboard, lists
+   ========================================================================== */
+
+/* Org pages use a little more width. */
+.shell:has(> .org-header) {
+  max-width: 68rem;
+}
+
+.org-header {
+  margin: 0 0 1.75rem;
+  padding: 1.5rem 1.5rem 0;
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      color-mix(in srgb, var(--accent-2) 12%, transparent),
+      transparent 40%
+    ),
+    radial-gradient(
+      circle at 0% 0%,
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      transparent 45%
+    ),
+    var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.org-identity {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.org-identity-text {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.org-identity h1 {
+  margin: 0;
+  font-size: clamp(1.4rem, 1.2rem + 1vw, 1.9rem);
+}
+
+.org-identity p {
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+}
+
+.org-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  flex: none;
+  border-radius: 14px;
+  background: var(--brand-grad);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.15rem;
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 18px color-mix(in srgb, #8b5cf6 35%, transparent);
+}
+
+/* The tabs sit along the bottom edge of the header. */
+.org-header .org-nav {
+  margin: 1.25rem -0.5rem 0;
+  padding: 0 0.5rem;
+  width: auto;
+  max-width: none;
+  background: none;
+  border: none;
+  border-radius: 0;
+  gap: 0.25rem;
+}
+
+.org-header .org-nav a {
+  border-radius: 0;
+  padding: 0.7rem 0.85rem 0.75rem;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.org-header .org-nav a.active {
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.page-title {
+  margin-bottom: 1.5rem;
+}
+
+.page-title p {
+  margin: 0;
+}
+
+.section-title {
+  margin: 2.5rem 0 0;
+  font-size: 1.05rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.card-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.card-heading h2 {
+  margin: 0;
+}
+
+.card-heading a {
+  font-weight: 650;
+  font-size: 0.9rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* --- Stat tiles ------------------------------------------------------------- */
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+}
+
+.stat-tile {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.2rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.stat-tile p {
+  margin: 0;
+}
+
+.stat-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Long amounts ("LKR 1,240,000") shrink to fit rather than spill out of the tile. */
+.stat-value {
+  font-size: clamp(1.4rem, 1.1rem + 1vw, 1.8rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-top: 0.35rem !important;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-tile--hero {
+  color: #ffffff;
+  background:
+    radial-gradient(circle at 100% 0%, rgb(255 255 255 / 0.22), transparent 45%), var(--brand-grad);
+  border-color: transparent;
+  box-shadow: 0 10px 26px color-mix(in srgb, #8b5cf6 30%, transparent);
+}
+
+.stat-tile--hero .stat-label,
+.stat-tile--hero .stat-detail {
+  color: rgb(255 255 255 / 0.85);
+}
+
+.stat-tile--hero .stat-value {
+  font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.1rem);
+  line-height: 1.15;
+}
+
+.stat-detail {
+  margin-top: 0.2rem !important;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* --- Dashboard -------------------------------------------------------------- */
+
+.dashboard-skeleton {
+  height: 14rem;
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.dashboard-grid .card {
+  margin: 0;
+}
+
+@media (max-width: 880px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.upcoming-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.upcoming-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.upcoming-list li:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--surface-2) 50%, transparent);
+}
+
+/* The date tile on lists takes the category's colours. */
+.upcoming-list .date-tile,
+.event-rows .date-tile {
+  background: var(--art, var(--brand-grad));
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.upcoming-list .date-tile-month,
+.event-rows .date-tile-month {
+  color: rgb(255 255 255 / 0.9);
+}
+
+.upcoming-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.upcoming-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.upcoming-title a {
+  font-weight: 700;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.upcoming-title a:hover {
+  color: var(--accent);
+}
+
+.upcoming-main p {
+  margin: 0.15rem 0 0.5rem;
+}
+
+.upcoming-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+@media (max-width: 600px) {
+  .upcoming-list li {
+    flex-wrap: wrap;
+  }
+  .upcoming-actions {
+    flex-direction: row;
+    width: 100%;
+  }
+}
+
+.quick-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.quick-action {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  text-decoration: none;
+  transition:
+    border-color 0.15s,
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+
+.quick-action:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
+.quick-action > span:last-child {
+  display: grid;
+}
+
+.quick-action-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  flex: none;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+
+.getting-started {
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      color-mix(in srgb, var(--accent) 10%, transparent),
+      transparent 50%
+    ),
+    var(--surface);
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+  counter-reset: step;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  counter-increment: step;
+}
+
+.step-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  font-weight: 800;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.steps li:not(.is-done) .step-mark::before {
+  content: counter(step);
+}
+
+.steps li.is-done .step-mark {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+
+.steps li.is-done > span:not(.step-mark) {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.steps a {
+  font-weight: 650;
+}
+
+/* --- Organization and event lists ------------------------------------------- */
+
+.org-grid {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+
+.org-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+
+.org-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+
+.org-card .org-avatar {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 12px;
+  font-size: 1rem;
+  box-shadow: none;
+}
+
+.org-card-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.org-card-text a {
+  font-weight: 700;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+/* The whole card opens the organization. */
+.org-card-text a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.event-rows li {
+  justify-content: flex-start;
+}
+
+.event-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.event-row-text > a {
+  font-weight: 700;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.event-row-text > a:hover {
+  color: var(--accent);
+}
+
+/* --- Segmented filters ------------------------------------------------------ */
+
+.segmented {
+  display: inline-flex;
+  gap: 0.2rem;
+  padding: 0.25rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.segmented button {
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 999px;
+  padding: 0.35rem 0.85rem;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.segmented button + button {
+  border-left: none;
+}
+
+.segmented button:hover {
+  color: var(--fg);
+}
+
+.segmented button.is-active {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
 }
