@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError, api } from '../api/client';
 import type { Order, OrderStatus, PaymentConfig, Ticket } from '../api/types';
-import { SimulatedPayment, StripePayment } from '../checkout/payment';
+import { PayHerePayment, SimulatedPayment, StripePayment } from '../checkout/payment';
 import { formatMoney } from '../lib/money';
 import { formatInZone } from '../lib/time';
 import { PriceBreakdown } from '../components/PriceBreakdown';
@@ -25,8 +25,12 @@ export function OrderPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [config, setConfig] = useState<PaymentConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Stripe adds redirect_status when a payment method sent the buyer away and back.
-  const [confirming, setConfirming] = useState(params.has('redirect_status'));
+  // Back from paying elsewhere: Stripe adds redirect_status, PayHere returns to
+  // ?payment=returned. Either way the API confirms the outcome, not the URL.
+  const [confirming, setConfirming] = useState(
+    params.has('redirect_status') || params.get('payment') === 'returned',
+  );
+  const leftPayHere = params.get('payment') === 'cancelled';
   const pollStarted = useRef(0);
 
   const fetchOrder = useCallback(
@@ -159,12 +163,21 @@ export function OrderPage() {
           <section className="card" aria-labelledby="payment-heading">
             <h2 id="payment-heading">Payment</h2>
             <Countdown expiresAt={order.expiresAt} label="Complete payment within" />
+            {leftPayHere && !order.payment.lastError && (
+              <p className="notice" role="status">
+                You left PayHere without paying. You can try again.
+              </p>
+            )}
             {order.payment.lastError && (
               <p className="alert" role="alert">
                 {order.payment.lastError} Please try again.
               </p>
             )}
-            {config.provider === 'stripe' && config.publishableKey && order.payment.clientSecret ? (
+            {config.provider === 'payhere' ? (
+              <PayHerePayment order={order} />
+            ) : config.provider === 'stripe' &&
+              config.publishableKey &&
+              order.payment.clientSecret ? (
               <StripePayment
                 order={order}
                 publishableKey={config.publishableKey}

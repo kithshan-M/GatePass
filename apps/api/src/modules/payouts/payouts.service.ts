@@ -6,6 +6,7 @@ import { OrganizationModel } from '../orgs/organization.model.js';
 import type { PaymentProvider } from '../payments/provider.js';
 import type { PayoutAccountStatus } from '../payments/payouts.js';
 import { SimulatedPayoutAccounts } from '../payments/simulated.js';
+import type { LedgerService } from './ledger.service.js';
 
 type StoredPayouts = PayoutAccountStatus & {
   provider: 'stripe' | 'simulated';
@@ -21,6 +22,12 @@ type StoredPayouts = PayoutAccountStatus & {
  * published or sold until the organization can receive transfers. With
  * simulated payments it's optional, so local data keeps working, but the whole
  * flow can still be tried.
+ *
+ * Two modes, by provider:
+ * - 'connect' (Stripe Connect, simulated): each organization connects its own
+ *   payout account, and the provider sends it each order's share.
+ * - 'ledger' (PayHere): GatePass receives every payment and owes each
+ *   organization its share, paid by bank transfer (see LedgerService).
  */
 export class PayoutsService {
   constructor(
@@ -32,8 +39,31 @@ export class PayoutsService {
       feeBps: number;
       required: boolean;
       logger: Logger;
+      /** Needed when the provider collects for organizers (ledger mode). */
+      ledger?: LedgerService;
     },
   ) {}
+
+  get mode(): 'connect' | 'ledger' {
+    return this.deps.provider.collectsForOrganizers ? 'ledger' : 'connect';
+  }
+
+  get ledger(): LedgerService {
+    if (!this.deps.ledger) throw new Error('Ledger payouts are not configured');
+    return this.deps.ledger;
+  }
+
+  /** Connect-mode changes (onboarding, dashboards) make no sense in ledger mode. */
+  private connectOnly() {
+    if (this.mode === 'ledger') {
+      throw new AppError(
+        409,
+        'PAYOUTS_BY_BANK_TRANSFER',
+        'GatePass pays you by bank transfer: add your bank details instead.',
+      );
+    }
+    return this.deps.provider.name as 'stripe' | 'simulated';
+  }
 
   get required() {
     return this.deps.required;
@@ -59,13 +89,23 @@ export class PayoutsService {
 
   /** The account that should receive an order's money, when it can. */
   async destination(orgId: string): Promise<string | null> {
+    if (this.mode === 'ledger') return null; // GatePass keeps it and pays out later
     const account = await this.account(orgId);
     return account?.transfersActive ? account.accountId : null;
   }
 
   /** Why this organization can't take payments yet, or null when it can (or doesn't have to). */
-  async notReadyReason(orgId: string): Promise<string | null> {
+  async notReadyReason(orgId: string, currency?: string): Promise<string | null> {
+    const { currencies } = this.deps.provider;
+    if (currency && currencies && !currencies.includes(currency)) {
+      return `Payments in ${currency} aren't available. Use ${currencies.join(' or ')}.`;
+    }
     if (!this.deps.required) return null;
+    if (this.mode === 'ledger') {
+      return (await this.ledger.bankAccount(orgId))
+        ? null
+        : 'Add your bank details (Organization → Payouts) so GatePass can pay you.';
+    }
     if (await this.destination(orgId)) return null;
     return 'Set up payouts (Organization → Payouts) so ticket money can reach you.';
   }
@@ -85,6 +125,25 @@ export class PayoutsService {
 
   /** Everything the payouts page shows. */
   async overview(orgId: string) {
+    if (this.mode === 'ledger') {
+      const [bankAccount, balances, payouts, earnings] = await Promise.all([
+        this.ledger.bankAccount(orgId),
+        this.ledger.balances(orgId),
+        this.ledger.history(orgId),
+        this.earnings(orgId),
+      ]);
+      return {
+        mode: 'ledger' as const,
+        provider: this.deps.provider.name,
+        required: this.deps.required,
+        feeBps: this.deps.feeBps,
+        payoutDelayDays: this.ledger.payoutDelayDays,
+        bankAccount,
+        balances,
+        payouts,
+        earnings,
+      };
+    }
     let account: StoredPayouts | null;
     try {
       account = await this.refresh(orgId);
@@ -105,6 +164,7 @@ export class PayoutsService {
     }
 
     return {
+      mode: 'connect' as const,
       provider: this.deps.provider.name,
       required: this.deps.required,
       feeBps: this.deps.feeBps,
@@ -128,6 +188,7 @@ export class PayoutsService {
    * returns a one-time link to the provider's onboarding form.
    */
   async onboardingLink(orgId: string, input: { country: string; email: string }) {
+    const providerName = this.connectOnly();
     const { provider } = this.deps;
     let account = await this.account(orgId);
     if (!account) {
@@ -142,7 +203,7 @@ export class PayoutsService {
         idempotencyKey: `payout-account-${orgId}-${provider.name}`,
       });
       const fresh: StoredPayouts = {
-        provider: provider.name,
+        provider: providerName,
         accountId,
         country: input.country,
         transfersActive: false,
@@ -156,7 +217,7 @@ export class PayoutsService {
       await OrganizationModel.updateOne(
         {
           _id: orgId,
-          $or: [{ payouts: null }, { 'payouts.provider': { $ne: provider.name } }],
+          $or: [{ payouts: null }, { 'payouts.provider': { $ne: providerName } }],
         },
         { $set: { payouts: fresh } },
       );
@@ -171,6 +232,7 @@ export class PayoutsService {
   }
 
   async dashboardLink(orgId: string): Promise<string> {
+    this.connectOnly();
     const account = await this.account(orgId);
     const url = account && (await this.deps.provider.payouts.dashboardLink(account.accountId));
     if (!url) {

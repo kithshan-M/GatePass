@@ -10,6 +10,8 @@ import { TicketsService, type TicketJobs } from '../src/modules/tickets/tickets.
 import type { PaymentEvent, PaymentProvider } from '../src/modules/payments/provider.js';
 import type { AccountJobs } from '../src/modules/account/account.service.js';
 import { PayoutsService } from '../src/modules/payouts/payouts.service.js';
+import { LedgerService } from '../src/modules/payouts/ledger.service.js';
+import { createSecretBox } from '../src/lib/secretBox.js';
 import { SimulatedProvider } from '../src/modules/payments/simulated.js';
 import {
   HoldsService,
@@ -156,6 +158,8 @@ export function buildServices(
     payoutsRequired?: boolean;
     /** Platform fee in basis points. */
     feeBps?: number;
+    /** Days after an event starts before its money can be paid out (ledger mode). */
+    payoutDelayDays?: number;
   } = {},
 ) {
   const broadcaster = opts.broadcaster ?? new RecordingBroadcaster();
@@ -169,6 +173,11 @@ export function buildServices(
     feeBps: opts.feeBps ?? 0,
     required: opts.payoutsRequired ?? false,
     logger,
+    ledger: new LedgerService({
+      box: createSecretBox({ fallbackSecret: 'test-secret-that-is-at-least-32-characters-long' }),
+      payoutDelayDays: opts.payoutDelayDays ?? 3,
+      logger,
+    }),
   });
   const orders = new OrdersService({
     holds,

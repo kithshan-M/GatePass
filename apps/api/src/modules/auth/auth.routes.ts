@@ -21,6 +21,7 @@ import {
 } from './auth.schemas.js';
 import type { AuthService } from './auth.service.js';
 import type { TwoFactorService } from './twoFactor.service.js';
+import { isPlatformAdmin } from '../../middleware/requirePlatformAdmin.js';
 import {
   REFRESH_COOKIE,
   clearAuthCookies,
@@ -66,6 +67,7 @@ export function authRouter(
   authenticate: RequestHandler,
   twoFactor: TwoFactorService,
   privacy: PrivacyService,
+  options: { platformAdminEmails: readonly string[] } = { platformAdminEmails: [] },
 ): Router {
   const router = Router();
 
@@ -130,6 +132,8 @@ export function authRouter(
       .lean();
     res.json({
       user,
+      // GatePass's own staff: the web app shows them the admin pages.
+      platformAdmin: await isPlatformAdmin(userId, options.platformAdminEmails),
       memberships: memberships
         .filter((m) => m.orgId)
         .map((m) => ({

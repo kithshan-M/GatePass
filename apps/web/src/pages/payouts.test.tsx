@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PayoutsOverview, Role } from '../api/types';
+import type { ConnectPayoutsOverview, Role } from '../api/types';
 import { goTo } from '../lib/redirect';
 import { PayoutsPage } from './PayoutsPage';
 import { SimulatedOnboardingPage } from './SimulatedOnboardingPage';
@@ -32,7 +32,7 @@ function stubApi(routes: Record<string, () => Response>) {
 const org = (role: Role) => () =>
   json(200, { org: { id: 'o1', name: 'Lotus Events', slug: 'lotus' }, role });
 
-const overview = (extra: Partial<PayoutsOverview> = {}): PayoutsOverview => ({
+const overview = (extra: Partial<ConnectPayoutsOverview> = {}): ConnectPayoutsOverview => ({
   provider: 'stripe',
   required: true,
   feeBps: 250,

@@ -64,8 +64,12 @@ export interface Order {
   /** Event details at checkout, for order lists. */
   event: { title: string; startsAt: Date; venue: string; timezone: string };
   payment: {
-    provider: 'stripe' | 'simulated' | 'none';
+    provider: 'stripe' | 'payhere' | 'simulated' | 'none';
     intentId?: string;
+    /** The provider's id for the payment, when it isn't the intent (PayHere's payment_id). */
+    paymentId?: string;
+    /** The payer's bank reversed the payment (PayHere chargeback): needs a person to look. */
+    chargedBackAt?: Date;
     clientSecret?: string;
     lastError?: string;
     /** The organizer's payout account that receives the money (destination charge). */
@@ -132,8 +136,14 @@ const orderSchema = new Schema<Order>(
       timezone: { type: String, required: true },
     },
     payment: {
-      provider: { type: String, enum: ['stripe', 'simulated', 'none'], required: true },
+      provider: {
+        type: String,
+        enum: ['stripe', 'payhere', 'simulated', 'none'],
+        required: true,
+      },
       intentId: { type: String },
+      paymentId: { type: String },
+      chargedBackAt: { type: Date },
       clientSecret: { type: String },
       lastError: { type: String },
       destination: { type: String },

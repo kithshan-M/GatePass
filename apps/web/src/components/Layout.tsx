@@ -20,6 +20,7 @@ export function Layout() {
             <>
               <Link to="/tickets">{t('nav.myTickets')}</Link>
               <Link to="/orgs">{t('nav.orgs')}</Link>
+              {state.platformAdmin && <Link to="/admin/payouts">Admin</Link>}
               <Link
                 to="/account"
                 className="muted"

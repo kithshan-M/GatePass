@@ -20,6 +20,7 @@ import { createAccessTokenSigner } from './modules/auth/tokens.js';
 import { TwoFactorService } from './modules/auth/twoFactor.service.js';
 import { AuditLog } from './modules/audit/audit.service.js';
 import { PrivacyService } from './modules/privacy/privacy.service.js';
+import { adminRouter } from './modules/admin/admin.routes.js';
 import { createSecretBox } from './lib/secretBox.js';
 import type { CheckInService } from './modules/checkin/checkin.service.js';
 import { CatalogService } from './modules/events/catalog.service.js';
@@ -29,7 +30,7 @@ import { catalogRouter } from './modules/events/events.routes.js';
 import { holdsRouter } from './modules/holds/holds.routes.js';
 import type { HoldsService } from './modules/holds/holds.service.js';
 import { orgsRouter } from './modules/orgs/orgs.routes.js';
-import { ordersRouter, paymentWebhook } from './modules/orders/orders.routes.js';
+import { ordersRouter, paymentWebhook, payhereNotify } from './modules/orders/orders.routes.js';
 import type { OrderJobs, OrdersService } from './modules/orders/orders.service.js';
 import type { PaymentProvider } from './modules/payments/provider.js';
 import { ticketsRouter } from './modules/tickets/tickets.routes.js';
@@ -55,7 +56,7 @@ export type AppConfig = Pick<
   | 'APP_URL'
   | 'EMAIL_VERIFICATION_REQUIRED'
 > &
-  Partial<Pick<Config, 'DATA_ENCRYPTION_KEY'>> &
+  Partial<Pick<Config, 'DATA_ENCRYPTION_KEY' | 'PLATFORM_ADMIN_EMAILS'>> &
   Partial<WalletConfig>;
 
 export interface AppDependencies {
@@ -136,6 +137,10 @@ export function createApp({
   // Before the JSON parser: signature checks need the raw body.
   app.post('/api/v1/payments/webhook', ...paymentWebhook(payments.provider, payments.jobs, logger));
   app.post(
+    '/api/v1/payments/payhere/notify',
+    ...payhereNotify(payments.provider, payments.jobs, logger),
+  );
+  app.post(
     '/api/v1/payments/connect-webhook',
     ...connectWebhook(payments.provider, payouts, logger),
   );
@@ -159,7 +164,9 @@ export function createApp({
   );
   api.use(
     '/auth',
-    authRouter(authService, accountService, cookieSettings, authenticate, twoFactor, privacy),
+    authRouter(authService, accountService, cookieSettings, authenticate, twoFactor, privacy, {
+      platformAdminEmails: config.PLATFORM_ADMIN_EMAILS ?? [],
+    }),
   );
   api.use(
     '/orgs',
@@ -169,16 +176,18 @@ export function createApp({
       reports: new ReportsService(),
       payouts,
       audit,
+      mail: accountJobs,
+      logger,
       events: new EventsService({
         // Cancelling an event refunds its buyers, in the background.
         onCancelled: (orgId, eventId) => payments.jobs.refundEvent(orgId, eventId),
-        payoutsNotReady: (orgId) => payouts.notReadyReason(orgId),
+        payoutsNotReady: (orgId, currency) => payouts.notReadyReason(orgId, currency),
       }),
     }),
   );
   api.use('/events', catalogRouter(new CatalogService()));
   api.use('/events/:eventId', holdsRouter(holds, authenticate));
-  api.use(ordersRouter(orders, payments.provider, authenticate));
+  api.use(ordersRouter(orders, payments.provider, authenticate, config.APP_URL));
   api.use(ticketsRouter(tickets, authenticate));
   api.use(
     walletRouter(
@@ -191,6 +200,15 @@ export function createApp({
       new TransfersService({ jobs: accountJobs, appUrl: config.APP_URL, logger }),
       authenticate,
     ),
+  );
+  api.use(
+    '/admin',
+    adminRouter(payouts, authenticate, {
+      adminEmails: config.PLATFORM_ADMIN_EMAILS ?? [],
+      audit,
+      mail: accountJobs,
+      logger,
+    }),
   );
   app.use('/api/v1', api);
 

@@ -16,6 +16,8 @@ const ACTIONS: Record<AuditAction, string> = {
   'org.renamed': 'Renames',
   'org.two_factor_required': 'Two-step sign-in required',
   'org.two_factor_optional': 'Two-step sign-in made optional',
+  'payout.bank_account_changed': 'Bank details changed',
+  'payout.recorded': 'Payouts to your bank',
 };
 
 interface Page {
@@ -86,6 +88,33 @@ function describe(entry: AuditEntry, orgId: string): ReactNode {
       return <>Required two-step sign-in for owners and admins</>;
     case 'org.two_factor_optional':
       return <>Stopped requiring two-step sign-in</>;
+    case 'payout.bank_account_changed':
+      return (
+        <>
+          {d.previousLast4 ? (
+            <>
+              Changed the payout bank account from ••••{str(d.previousLast4)} to{' '}
+              <strong>
+                {str(d.bankName)} ••••{str(d.last4)}
+              </strong>
+            </>
+          ) : (
+            <>
+              Added the payout bank account{' '}
+              <strong>
+                {str(d.bankName)} ••••{str(d.last4)}
+              </strong>
+            </>
+          )}
+        </>
+      );
+    case 'payout.recorded':
+      return (
+        <>
+          GatePass paid <strong>{formatMoney(num(d.amount), str(d.currency) || 'LKR')}</strong> to
+          ••••{str(d.last4)} · bank reference <code>{str(d.reference)}</code>
+        </>
+      );
     default:
       return entry.action;
   }

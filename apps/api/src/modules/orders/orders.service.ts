@@ -10,6 +10,7 @@ import type { HoldsService } from '../holds/holds.service.js';
 import type { PaymentEvent, PaymentProvider } from '../payments/provider.js';
 import { SimulatedProvider } from '../payments/simulated.js';
 import { TicketModel, seatLabel } from '../tickets/ticket.model.js';
+import { UserModel } from '../users/user.model.js';
 import { platformFee } from '../payments/payouts.js';
 import type { PayoutsService } from '../payouts/payouts.service.js';
 import { PromosService, discountOf } from '../promos/promos.service.js';
@@ -67,7 +68,7 @@ export class OrdersService {
        * Where organizers are paid. Without it (some tests) orders aren't
        * routed to anyone and payouts are never required.
        */
-      payouts?: Pick<PayoutsService, 'destination' | 'required' | 'feeBps'>;
+      payouts?: Pick<PayoutsService, 'destination' | 'notReadyReason' | 'feeBps'>;
       promos?: PromosService;
     },
   ) {
@@ -111,19 +112,31 @@ export class OrdersService {
     const { items, pricing, promo } = await this.price(event, hold, promoCode);
     const total = pricing.total;
 
-    // Paid orders go to the organizer's payout account, which must be ready
-    // whenever real money moves.
+    if (total > 0 && provider.currencies && !provider.currencies.includes(event.currency)) {
+      throw new AppError(
+        409,
+        'CURRENCY_NOT_SUPPORTED',
+        `Payments in ${event.currency} aren't available. Please contact the organizer.`,
+      );
+    }
+    // Paid orders need somewhere for the organizer's money to go: their payout
+    // account (Stripe Connect) or, when GatePass collects it, their bank details.
     const payouts = this.deps.payouts;
-    const destination =
-      total > 0 && payouts ? await payouts.destination(event.orgId.toString()) : null;
-    if (total > 0 && !destination && payouts?.required) {
+    const orgId = event.orgId.toString();
+    if (total > 0 && payouts && (await payouts.notReadyReason(orgId, event.currency))) {
       throw new AppError(
         409,
         'PAYOUTS_NOT_READY',
         "This organizer can't take payments right now. Please try again later.",
       );
     }
-    const fee = destination ? platformFee(total, payouts!.feeBps) : 0;
+    const destination = total > 0 && payouts ? await payouts.destination(orgId) : null;
+    // The platform's cut: kept from transfers to the organizer's account, or
+    // from the balance GatePass owes them.
+    const fee =
+      total > 0 && payouts && (destination || provider.collectsForOrganizers)
+        ? platformFee(total, payouts.feeBps)
+        : 0;
 
     // Starting a new checkout replaces any unpaid one for the same event.
     const pending = await OrderModel.find({
@@ -163,7 +176,8 @@ export class OrdersService {
         },
         payment: {
           provider: total === 0 ? 'none' : provider.name,
-          ...(destination && { destination, platformFee: fee }),
+          ...(destination && { destination }),
+          ...(fee > 0 && { platformFee: fee }),
         },
         idempotencyKey,
         expiresAt: new Date(expiresAt),
@@ -318,6 +332,41 @@ export class OrdersService {
     return toOrder(await this.load(orderId, userId));
   }
 
+  /**
+   * Hosted checkouts (PayHere): the signed form the browser posts to the
+   * provider. Each call signs afresh, so a buyer who comes back can try again.
+   */
+  async hostedCheckout(
+    orderId: string,
+    userId: string,
+    input: { phone: string; city: string; returnUrl: string; cancelUrl: string },
+  ) {
+    const { provider } = this.deps;
+    if (!provider.checkoutForm) throw new NotFoundError();
+    const order = await this.load(orderId, userId);
+    if (order.status !== 'pending_payment' || !order.payment.intentId) {
+      throw new AppError(409, 'ORDER_NOT_PENDING', 'This order is not awaiting payment');
+    }
+    const user = await UserModel.findById(userId).select({ name: 1, email: 1 }).lean();
+    if (!user) throw new NotFoundError();
+    const [firstName = user.name, ...rest] = user.name.trim().split(/\s+/);
+    return provider.checkoutForm({
+      intentId: order.payment.intentId,
+      amount: order.total,
+      currency: order.currency,
+      description: `${order.event.title} (${order.reference})`,
+      customer: {
+        firstName,
+        lastName: rest.join(' ') || firstName,
+        email: user.email,
+        phone: input.phone,
+        city: input.city,
+      },
+      returnUrl: input.returnUrl,
+      cancelUrl: input.cancelUrl,
+    });
+  }
+
   /** Development only: pay or decline with the simulated provider. */
   async simulate(orderId: string, userId: string, outcome: 'succeed' | 'decline') {
     const { provider } = this.deps;
@@ -340,7 +389,35 @@ export class OrdersService {
       this.deps.logger.warn({ intentId: event.intentId }, 'Payment event for an unknown order');
       return;
     }
+    // The provider reports what was paid: it must be exactly this order's total.
+    if (
+      event.amount !== undefined &&
+      (event.amount !== order.total || (event.currency && event.currency !== order.currency))
+    ) {
+      this.deps.logger.error(
+        { orderId: order._id.toString(), event, total: order.total, currency: order.currency },
+        'Payment amount does not match the order; not fulfilling it',
+      );
+      return;
+    }
+    if (event.type === 'chargeback') {
+      await OrderModel.updateOne(
+        { orgId: order.orgId, _id: order._id },
+        { $set: { 'payment.chargedBackAt': new Date() } },
+      );
+      this.deps.logger.error(
+        { orderId: order._id.toString(), reference: order.reference },
+        "Payment charged back by the payer's bank: review this order",
+      );
+      return;
+    }
     if (event.type === 'succeeded') {
+      if (event.paymentId) {
+        await OrderModel.updateOne(
+          { orgId: order.orgId, _id: order._id },
+          { $set: { 'payment.paymentId': event.paymentId } },
+        );
+      }
       await this.finalize(order._id.toString());
     } else if (order.status === 'pending_payment') {
       // The buyer can try again (another card) until the order expires.

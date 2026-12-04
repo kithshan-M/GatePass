@@ -12,6 +12,15 @@ const idempotencyKey = z
 const eventParams = z.object({ eventId: objectId });
 const orderParams = z.object({ orderId: objectId });
 const simulateBody = z.object({ outcome: z.enum(['succeed', 'decline']) });
+const hostedBody = z.object({
+  // PayHere needs a valid phone number, e.g. 0771234567 or +94771234567.
+  phone: z
+    .string()
+    .trim()
+    .transform((p) => p.replace(/[\s-]/g, ''))
+    .pipe(z.string().regex(/^\+?\d{9,15}$/, 'enter a phone number, e.g. 0771234567')),
+  city: z.string().trim().max(50).optional(),
+});
 const promoCode = z
   .string()
   .trim()
@@ -30,12 +39,14 @@ const quoteQuery = z.object({ promoCode });
  *   GET  /orders/:orderId            one order (checks the payment if still pending)
  *   POST /orders/:orderId/cancel     abandon an unpaid order
  *   POST /orders/:orderId/simulate   development only: pay or decline without Stripe
+ *   POST /orders/:orderId/hosted-checkout   PayHere: { phone } → the signed form to post to PayHere
  *   GET  /payments/config            which payment provider the browser should load
  */
 export function ordersRouter(
   orders: OrdersService,
   provider: PaymentProvider,
   authenticate: RequestHandler,
+  appUrl: string,
 ): Router {
   const router = Router();
 
@@ -71,6 +82,20 @@ export function ordersRouter(
   router.post('/orders/:orderId/cancel', authenticate, async (req, res) => {
     const { orderId } = orderParams.parse(req.params);
     res.json({ order: await orders.cancel(orderId, req.auth!.userId) });
+  });
+
+  router.post('/orders/:orderId/hosted-checkout', authenticate, async (req, res) => {
+    const { orderId } = orderParams.parse(req.params);
+    const { phone, city } = hostedBody.parse(req.body);
+    const page = `${appUrl.replace(/\/+$/, '')}/orders/${orderId}`;
+    const form = await orders.hostedCheckout(orderId, req.auth!.userId, {
+      phone,
+      city: city || 'Colombo',
+      // PayHere adds no status to either: the order page asks the API.
+      returnUrl: `${page}?payment=returned`,
+      cancelUrl: `${page}?payment=cancelled`,
+    });
+    res.set('Cache-Control', 'no-store').json({ form });
   });
 
   router.post('/orders/:orderId/simulate', authenticate, async (req, res) => {
@@ -110,6 +135,40 @@ export function paymentWebhook(
       }
       if (event) await jobs.processPayment(event);
       res.json({ received: true });
+    },
+  ];
+}
+
+/**
+ * POST /api/v1/payments/payhere/notify: PayHere's server-to-server payment
+ * notification (form-encoded, signed with md5sig). Mounted before the body
+ * parsers and outside the browser-only origin check. Verifies and enqueues;
+ * a bad signature gets 400 and changes nothing.
+ */
+export function payhereNotify(
+  provider: PaymentProvider,
+  jobs: OrderJobs,
+  logger: Logger,
+): RequestHandler[] {
+  return [
+    express.raw({ type: 'application/x-www-form-urlencoded', limit: '64kb' }),
+    async (req, res) => {
+      if (provider.name !== 'payhere') {
+        throw new AppError(404, 'NOT_FOUND', 'PayHere is not enabled');
+      }
+      if (!Buffer.isBuffer(req.body)) throw new BadRequestError('Expected a form body');
+      let event;
+      try {
+        event = provider.parseWebhook(req.body, undefined);
+      } catch (err) {
+        if (err instanceof WebhookSignatureError) {
+          logger.warn({ reason: err.message }, 'Rejected PayHere notification');
+          throw new BadRequestError(err.message);
+        }
+        throw err;
+      }
+      if (event) await jobs.processPayment(event);
+      res.type('text/plain').send('OK');
     },
   ];
 }

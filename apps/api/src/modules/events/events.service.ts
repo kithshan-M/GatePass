@@ -39,14 +39,14 @@ export class EventsService {
       /** Runs after an event is cancelled; refunds buyers (queued as a job). */
       onCancelled?: (orgId: string, eventId: string) => Promise<void>;
       /** Why the organization can't take payments yet, or null (see PayoutsService). */
-      payoutsNotReady?: (orgId: string) => Promise<string | null>;
+      payoutsNotReady?: (orgId: string, currency: string) => Promise<string | null>;
     } = {},
   ) {}
 
   /** Paid events need somewhere to send the money before they can be published. */
-  private async payoutIssues(orgId: string, event: Pick<Event, 'status' | 'tiers'>) {
+  private async payoutIssues(orgId: string, event: Pick<Event, 'status' | 'tiers' | 'currency'>) {
     if (event.status !== 'draft' || !event.tiers.some((t) => t.price > 0)) return [];
-    const reason = await this.hooks.payoutsNotReady?.(orgId);
+    const reason = await this.hooks.payoutsNotReady?.(orgId, event.currency);
     return reason ? [reason] : [];
   }
 

@@ -39,6 +39,8 @@ export interface CurrentUser extends User {
 
 export interface Me {
   user: CurrentUser;
+  /** GatePass's own staff (PLATFORM_ADMIN_EMAILS): sees the admin pages. */
+  platformAdmin?: boolean;
   memberships: Membership[];
 }
 
@@ -203,7 +205,11 @@ export interface Order {
   /** Sum of refunds so far; equals `total` once fully refunded. */
   refundedAmount: number;
   refunds: { id: string; amount: number; tickets: number; reason: string; createdAt: string }[];
-  payment: { provider: 'stripe' | 'simulated' | 'none'; clientSecret?: string; lastError?: string };
+  payment: {
+    provider: 'stripe' | 'payhere' | 'simulated' | 'none';
+    clientSecret?: string;
+    lastError?: string;
+  };
   expiresAt: string;
   paidAt: string | null;
   failureReason: string | null;
@@ -215,7 +221,7 @@ export interface Order {
 }
 
 export interface PaymentConfig {
-  provider: 'stripe' | 'simulated';
+  provider: 'stripe' | 'payhere' | 'simulated';
   publishableKey: string | null;
 }
 
@@ -383,7 +389,9 @@ export interface PayoutMoney {
 }
 
 /** GET /orgs/:orgId/payouts */
-export interface PayoutsOverview {
+/** Each organization's own payout account (Stripe Connect, or simulated). */
+export interface ConnectPayoutsOverview {
+  mode?: 'connect';
   provider: 'stripe' | 'simulated';
   /** Paid events can't be published or sold until the account can receive transfers. */
   required: boolean;
@@ -411,6 +419,22 @@ export interface PayoutsOverview {
     withoutPayout: number;
   }[];
 }
+
+/** GatePass collects the money (PayHere) and pays the organizer by bank transfer. */
+export interface LedgerPayoutsOverview {
+  mode: 'ledger';
+  provider: 'payhere' | 'simulated';
+  required: boolean;
+  feeBps: number;
+  /** Days after an event starts before its money can be paid out. */
+  payoutDelayDays: number;
+  bankAccount: BankAccount | null;
+  balances: LedgerBalance[];
+  payouts: OrgPayout[];
+  earnings: ConnectPayoutsOverview['earnings'];
+}
+
+export type PayoutsOverview = ConnectPayoutsOverview | LedgerPayoutsOverview;
 
 /** How an order's total was built. */
 export interface OrderPricing {
@@ -490,7 +514,9 @@ export type AuditAction =
   | 'member.left'
   | 'org.renamed'
   | 'org.two_factor_required'
-  | 'org.two_factor_optional';
+  | 'org.two_factor_optional'
+  | 'payout.bank_account_changed'
+  | 'payout.recorded';
 
 export interface AuditPerson {
   id: string;
@@ -518,4 +544,42 @@ export interface DeletionCheck {
   soleOwnerOf: { id: string; name: string }[];
   upcomingTickets: number;
   canDelete: boolean;
+}
+
+// --- Bank payouts (when GatePass collects payments, e.g. PayHere) -------------------
+
+export interface BankAccount {
+  bankName: string;
+  branch: string;
+  accountName: string;
+  last4: string;
+  updatedAt: string;
+}
+
+export interface LedgerBalance {
+  currency: string;
+  available: number;
+  pending: number;
+  paidOut: number;
+}
+
+export interface OrgPayout {
+  id: string;
+  currency: string;
+  amount: number;
+  reference: string;
+  paidAt: string;
+  note: string | null;
+}
+
+export interface AdminPayoutRow {
+  org: { id: string; name: string; slug: string };
+  bankAccount: {
+    bankName: string;
+    branch: string;
+    accountName: string;
+    accountNumber: string | null;
+    updatedAt: string;
+  } | null;
+  balances: LedgerBalance[];
 }

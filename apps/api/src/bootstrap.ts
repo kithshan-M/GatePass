@@ -13,6 +13,8 @@ import { createPaymentProvider } from './modules/payments/index.js';
 import { TicketTokens } from './modules/tickets/ticketToken.js';
 import { TicketsService } from './modules/tickets/tickets.service.js';
 import { PayoutsService } from './modules/payouts/payouts.service.js';
+import { LedgerService } from './modules/payouts/ledger.service.js';
+import { createSecretBox } from './lib/secretBox.js';
 import { backfillEmailVerification } from './modules/users/user.model.js';
 
 /** BullMQ keys live under this prefix, next to the app's own "gp:" keys. */
@@ -49,14 +51,22 @@ export async function createServices(
     ttlSeconds: config.HOLD_TTL_SECONDS,
     logger,
   });
-  const provider = createPaymentProvider(config, redis);
+  const provider = createPaymentProvider(config, redis, logger);
   const payouts = new PayoutsService({
     provider,
     appUrl: config.APP_URL,
     feeBps: config.PLATFORM_FEE_BPS,
     // Real money needs somewhere to go; simulated payments leave it optional.
-    required: provider.name === 'stripe',
+    required: provider.name !== 'simulated',
     logger,
+    ledger: new LedgerService({
+      box: createSecretBox({
+        key: config.DATA_ENCRYPTION_KEY,
+        fallbackSecret: config.JWT_ACCESS_SECRET,
+      }),
+      payoutDelayDays: config.PAYOUT_DELAY_DAYS,
+      logger,
+    }),
   });
   const queues = createQueues(redis, QUEUE_PREFIX);
   const jobs = new BullJobs(queues);

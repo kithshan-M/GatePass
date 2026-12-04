@@ -9,6 +9,8 @@ import {
 } from './orgs.schemas.js';
 import type { Actor, OrgsService } from './orgs.service.js';
 import { auditRouter } from '../audit/audit.routes.js';
+import type { AccountJobs } from '../account/account.service.js';
+import type { Logger } from '../../lib/logger.js';
 import { auditContext, type AuditLog } from '../audit/audit.service.js';
 import { checkInRouter } from '../checkin/checkin.routes.js';
 import type { CheckInService } from '../checkin/checkin.service.js';
@@ -39,6 +41,9 @@ export function orgsRouter(
     orders: OrdersService;
     payouts: PayoutsService;
     audit: AuditLog;
+    /** Account emails (notices to owners). */
+    mail: AccountJobs;
+    logger: Logger;
   },
 ): Router {
   const { audit } = deps;
@@ -53,7 +58,7 @@ export function orgsRouter(
   // Reports, order lists and refunds (admins), also ahead of the /events mount.
   router.use(reportsRouter(deps.reports, deps.orders, audit));
   router.use(auditRouter(audit));
-  router.use(payoutsRouter(deps.payouts));
+  router.use(payoutsRouter(deps.payouts, { audit, mail: deps.mail, logger: deps.logger }));
   router.use(promosRouter(new PromosService()));
 
   router.post('/', async (req, res) => {

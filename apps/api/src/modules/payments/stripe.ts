@@ -34,6 +34,8 @@ function mapStatus(status: string): IntentStatus {
  */
 export class StripeProvider implements PaymentProvider {
   readonly name = 'stripe' as const;
+  readonly collectsForOrganizers = false;
+  readonly currencies = null;
   private readonly stripe: Stripe;
   readonly payouts: PayoutAccounts;
 

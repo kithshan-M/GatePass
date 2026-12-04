@@ -4,6 +4,7 @@ import { RequireAuth } from './auth/RequireAuth';
 import { Layout } from './components/Layout';
 import { I18nProvider } from './i18n';
 import { AuditLogPage } from './pages/AuditLogPage';
+import { AdminPayoutsPage } from './pages/AdminPayoutsPage';
 import { AccountPage } from './pages/AccountPage';
 import { ConfirmEmailPage, VerifyEmailPage } from './pages/EmailLinkPages';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
@@ -187,6 +188,14 @@ export function App() {
               element={
                 <RequireAuth>
                   <TicketPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="admin/payouts"
+              element={
+                <RequireAuth>
+                  <AdminPayoutsPage />
                 </RequireAuth>
               }
             />

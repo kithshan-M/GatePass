@@ -7,6 +7,11 @@ import { WebhookSignatureError } from '../payments/provider.js';
 import { requireOrgRole } from '../../middleware/requireOrgRole.js';
 import { UserModel } from '../users/user.model.js';
 import type { PayoutsService } from './payouts.service.js';
+import { singleLine } from '../../lib/validation.js';
+import type { AccountJobs } from '../account/account.service.js';
+import { auditContext, type AuditLog } from '../audit/audit.service.js';
+import { OrganizationModel } from '../orgs/organization.model.js';
+import { bankAccountChangedMail, ownerEmails } from './payout.emails.js';
 
 /**
  * Countries where Stripe Connect Express accounts can receive payouts.
@@ -67,6 +72,12 @@ const onboardingBody = z.object({
     .regex(/^[A-Z]{2}$/, 'must be a two-letter country code'),
 });
 const simulateBody = z.object({ outcome: z.enum(['complete', 'incomplete']) });
+const bankAccountBody = z.object({
+  bankName: singleLine(2, 100),
+  branch: singleLine(2, 100),
+  accountName: singleLine(2, 100),
+  accountNumber: z.string().trim().max(40),
+});
 
 /**
  * Mounted inside the orgs router (after authentication):
@@ -74,11 +85,16 @@ const simulateBody = z.object({ outcome: z.enum(['complete', 'incomplete']) });
  *   POST /:orgId/payouts/onboarding               owner: start or continue setup; returns { url }
  *   POST /:orgId/payouts/dashboard                owner: one-time link to the Stripe dashboard
  *   POST /:orgId/payouts/simulated-onboarding     owner, simulated payments only
+ *   PUT  /:orgId/payouts/bank-account             owner, when GatePass collects payments (PayHere):
+ *                                                 where to send the money; every owner is emailed
  *
  * Owners only for changes: where the money goes is the most sensitive
  * setting an organization has.
  */
-export function payoutsRouter(payouts: PayoutsService) {
+export function payoutsRouter(
+  payouts: PayoutsService,
+  deps: { audit: AuditLog; mail: AccountJobs; logger: Logger },
+) {
   const router = Router();
   const admin = requireOrgRole('admin');
   const owner = requireOrgRole('owner');
@@ -107,6 +123,48 @@ export function payoutsRouter(payouts: PayoutsService) {
 
   router.post('/:orgId/payouts/dashboard', owner, async (req, res) => {
     res.json({ url: await payouts.dashboardLink(req.tenant!.orgId) });
+  });
+
+  router.put('/:orgId/payouts/bank-account', owner, async (req, res) => {
+    if (payouts.mode !== 'ledger') {
+      throw new AppError(409, 'PAYOUTS_BY_PROVIDER', 'Payouts go through your payout account.');
+    }
+    const input = bankAccountBody.parse(req.body);
+    const orgId = req.tenant!.orgId;
+    const { account, previousLast4 } = await payouts.ledger.setBankAccount(
+      orgId,
+      req.auth!.userId,
+      input,
+    );
+    await deps.audit.record({
+      ...auditContext(req),
+      action: 'payout.bank_account_changed',
+      target: { type: 'org', id: orgId, label: `${account.bankName} ••••${account.last4}` },
+      details: { last4: account.last4, previousLast4, bankName: account.bankName },
+    });
+    // A changed bank account is how money gets stolen: every owner hears about it.
+    const [org, actor, owners] = await Promise.all([
+      OrganizationModel.findById(orgId).select({ name: 1 }).lean(),
+      UserModel.findById(req.auth!.userId).select({ name: 1 }).lean(),
+      ownerEmails(orgId),
+    ]);
+    for (const owner of owners) {
+      await deps.mail
+        .sendAccountEmail(
+          bankAccountChangedMail({
+            to: owner.email,
+            name: owner.name,
+            orgName: org?.name ?? 'your organization',
+            changedBy: actor?.name ?? 'Someone',
+            last4: account.last4,
+            previousLast4,
+          }),
+        )
+        .catch((err: unknown) =>
+          deps.logger.error({ err, orgId }, 'Could not queue the bank-details notice'),
+        );
+    }
+    res.json({ bankAccount: account });
   });
 
   router.post('/:orgId/payouts/simulated-onboarding', owner, async (req, res) => {

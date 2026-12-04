@@ -65,7 +65,7 @@ const envSchema = z
      * 'stripe' needs the STRIPE_* keys. 'simulated' takes no money and is for
      * development only. 'auto' (default) uses Stripe when a secret key is set.
      */
-    PAYMENT_PROVIDER: z.enum(['auto', 'stripe', 'simulated']).default('auto'),
+    PAYMENT_PROVIDER: z.enum(['auto', 'stripe', 'payhere', 'simulated']).default('auto'),
     STRIPE_SECRET_KEY: z
       .string()
       .regex(/^sk_(test|live)_/, 'must start with sk_test_ or sk_live_')
@@ -93,6 +93,42 @@ const envSchema = z
      * taken from the organizer's share. With Stripe destination charges the
      * platform pays Stripe's processing fees, so set this to at least cover them.
      */
+    /**
+     * PayHere (Sri Lanka): https://www.payhere.lk → Integrations (merchant ID,
+     * and the merchant secret for your domain) and Settings → API Keys (app ID
+     * and secret, for refunds and status checks). GatePass collects every
+     * payment and pays organizers out by bank transfer.
+     */
+    PAYHERE_MERCHANT_ID: z.string().trim().min(1).optional(),
+    PAYHERE_MERCHANT_SECRET: z.string().trim().min(1).optional(),
+    PAYHERE_APP_ID: z.string().trim().min(1).optional(),
+    PAYHERE_APP_SECRET: z.string().trim().min(1).optional(),
+    /** Which PayHere: 'sandbox' (test cards only) or 'live'. Required with PayHere. */
+    PAYHERE_ENV: z.enum(['sandbox', 'live']).optional(),
+    /**
+     * Where PayHere sends payment notifications. Defaults to APP_URL's
+     * /api/v1/payments/payhere/notify; set it to a tunnel when testing the
+     * sandbox from a laptop (PayHere can't reach localhost).
+     */
+    PAYHERE_NOTIFY_URL: z.url({ protocol: /^https?$/ }).optional(),
+    /**
+     * People who record bank payouts to organizers (when GatePass collects the
+     * money, as with PayHere). Comma-separated emails; each must be verified.
+     */
+    PLATFORM_ADMIN_EMAILS: z
+      .string()
+      .default('')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((email) => email.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    /**
+     * Days after an event starts before its money can be paid out, so late
+     * refunds still come out of money GatePass holds.
+     */
+    PAYOUT_DELAY_DAYS: z.coerce.number().int().min(0).max(90).default(3),
     PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(0),
 
     /**
@@ -156,7 +192,9 @@ const envSchema = z
       env.PAYMENT_PROVIDER === 'auto'
         ? env.STRIPE_SECRET_KEY
           ? ('stripe' as const)
-          : ('simulated' as const)
+          : env.PAYHERE_MERCHANT_ID
+            ? ('payhere' as const)
+            : ('simulated' as const)
         : env.PAYMENT_PROVIDER,
   }))
   .superRefine((env, ctx) => {
@@ -168,6 +206,25 @@ const envSchema = z
       ] as const) {
         if (!env[key])
           ctx.addIssue({ code: 'custom', path: [key], message: 'required for Stripe payments' });
+      }
+    }
+    if (env.PAYMENT_PROVIDER === 'payhere') {
+      for (const key of [
+        'PAYHERE_MERCHANT_ID',
+        'PAYHERE_MERCHANT_SECRET',
+        'PAYHERE_APP_ID',
+        'PAYHERE_APP_SECRET',
+        'PAYHERE_ENV',
+      ] as const) {
+        if (!env[key])
+          ctx.addIssue({ code: 'custom', path: [key], message: 'required for PayHere payments' });
+      }
+      if (env.PLATFORM_ADMIN_EMAILS.length === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PLATFORM_ADMIN_EMAILS'],
+          message: 'required with PayHere: someone has to record payouts to organizers',
+        });
       }
     }
     // Each wallet needs all of its settings, or none.
@@ -208,7 +265,7 @@ const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['PAYMENT_PROVIDER'],
-        message: 'simulated payments are not allowed in production; configure Stripe',
+        message: 'simulated payments are not allowed in production; configure Stripe or PayHere',
       });
     }
   });

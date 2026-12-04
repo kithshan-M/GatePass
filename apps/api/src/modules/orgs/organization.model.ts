@@ -19,6 +19,26 @@ const organizationSchema = new Schema(
      */
     requireTwoFactor: { type: Boolean, default: false },
     /**
+     * Where GatePass sends the organizer's money when it collects payments
+     * itself (PayHere). The account number is encrypted (lib/secretBox);
+     * `last4` shows which account it is without decrypting.
+     */
+    bankAccount: {
+      type: new Schema(
+        {
+          bankName: { type: String, required: true, maxlength: 100 },
+          branch: { type: String, required: true, maxlength: 100 },
+          accountName: { type: String, required: true, maxlength: 100 },
+          accountNumberSealed: { type: String, required: true },
+          last4: { type: String, required: true },
+          updatedAt: { type: Date, required: true },
+          updatedBy: { type: Types.ObjectId, ref: 'User', required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    /**
      * Where the organization's share of ticket sales goes (Stripe Connect, or
      * simulated). The status fields mirror the provider's account, refreshed
      * when the payouts page is opened or an account webhook arrives.

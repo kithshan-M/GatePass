@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError, api } from '../api/client';
-import type { PayoutsOverview } from '../api/types';
+import type { ConnectPayoutsOverview, PayoutsOverview } from '../api/types';
+import { LedgerPayouts } from '../payouts/LedgerPayouts';
 import { canManage, useOrg } from '../api/useOrg';
 import { StatTile } from '../components/charts';
 import { OrgNav } from '../components/OrgNav';
@@ -100,7 +101,8 @@ export function PayoutsPage() {
   // get a fresh one and carry on, once.
   const resumed = useRef(false);
   useEffect(() => {
-    if (returning !== 'refresh' || !isOwner || !overview?.account || resumed.current) return;
+    if (returning !== 'refresh' || !isOwner || resumed.current) return;
+    if (!overview || overview.mode === 'ledger' || !overview.account) return;
     resumed.current = true;
     void startOnboarding(orgId, overview.account.country).catch((err: unknown) =>
       setError(err instanceof ApiError ? err.message : 'Could not continue the set-up.'),
@@ -127,7 +129,10 @@ export function PayoutsPage() {
         </p>
       )}
       {allowed && !overview && !error && <p className="muted">Loading…</p>}
-      {overview && (
+      {overview?.mode === 'ledger' && (
+        <LedgerPayouts orgId={orgId} overview={overview} isOwner={isOwner} onChanged={load} />
+      )}
+      {overview && overview.mode !== 'ledger' && (
         <>
           {returning === 'return' && (
             <p className="notice" role="status">
@@ -161,7 +166,7 @@ async function startOnboarding(orgId: string, country: string) {
   goTo(url);
 }
 
-function statusSentence(overview: PayoutsOverview): string {
+function statusSentence(overview: ConnectPayoutsOverview): string {
   const account = overview.account;
   if (!account) return 'Payouts are not set up yet.';
   if (account.transfersActive) {
@@ -180,7 +185,7 @@ function AccountCard({
   onChanged,
 }: {
   orgId: string;
-  overview: PayoutsOverview;
+  overview: ConnectPayoutsOverview;
   isOwner: boolean;
   onChanged: () => void;
 }) {
@@ -320,7 +325,7 @@ function AccountCard({
   );
 }
 
-function BalanceCard({ balance }: { balance: NonNullable<PayoutsOverview['balance']> }) {
+function BalanceCard({ balance }: { balance: NonNullable<ConnectPayoutsOverview['balance']> }) {
   const currencies = [
     ...new Set([...balance.available, ...balance.pending].map((m) => m.currency)),
   ];
@@ -347,7 +352,7 @@ function BalanceCard({ balance }: { balance: NonNullable<PayoutsOverview['balanc
   );
 }
 
-function PayoutsTable({ payouts }: { payouts: PayoutsOverview['recentPayouts'] }) {
+function PayoutsTable({ payouts }: { payouts: ConnectPayoutsOverview['recentPayouts'] }) {
   return (
     <section className="card" aria-labelledby="recent-payouts-heading">
       <h3 id="recent-payouts-heading">Recent payouts</h3>
@@ -375,8 +380,9 @@ function PayoutsTable({ payouts }: { payouts: PayoutsOverview['recentPayouts'] }
   );
 }
 
-function EarningsCard({ orgId, overview }: { orgId: string; overview: PayoutsOverview }) {
-  const held = overview.earnings.filter((e) => e.withoutPayout > 0);
+export function EarningsCard({ orgId, overview }: { orgId: string; overview: PayoutsOverview }) {
+  const ledger = overview.mode === 'ledger';
+  const held = ledger ? [] : overview.earnings.filter((e) => e.withoutPayout > 0);
   return (
     <section className="card" aria-labelledby="earnings-heading">
       <h3 id="earnings-heading">Earnings</h3>
@@ -416,7 +422,10 @@ function EarningsCard({ orgId, overview }: { orgId: string; overview: PayoutsOve
             </table>
           </div>
           <p className="muted">
-            Counted from your GatePass orders. Refunds come out of your payout account.
+            Counted from your GatePass orders.{' '}
+            {ledger
+              ? 'Refunds come out of what GatePass owes you.'
+              : 'Refunds come out of your payout account.'}
           </p>
           {held.length > 0 && (
             <p className="notice">

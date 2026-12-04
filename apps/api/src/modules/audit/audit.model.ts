@@ -20,6 +20,8 @@ export const AUDIT_ACTIONS = [
   'org.renamed',
   'org.two_factor_required',
   'org.two_factor_optional',
+  'payout.bank_account_changed',
+  'payout.recorded',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

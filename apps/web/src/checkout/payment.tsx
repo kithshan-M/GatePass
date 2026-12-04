@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, api } from '../api/client';
 import type { Order } from '../api/types';
 import { formatMoney } from '../lib/money';
+import { Field } from '../components/Field';
+import { useFormError } from '../components/useFormError';
 
 /** Stripe.js is loaded from js.stripe.com once per publishable key (PCI requirement). */
 const stripes = new Map<string, Promise<Stripe | null>>();
@@ -74,6 +76,73 @@ function StripeForm({ order, onSubmitted }: PaymentProps) {
       )}
       <button type="submit" className="button pay-button" disabled={!stripe || submitting}>
         {submitting ? 'Processing…' : `Pay ${formatMoney(order.total, order.currency)}`}
+      </button>
+    </form>
+  );
+}
+
+/**
+ * PayHere's hosted checkout. The API signs the form (the merchant secret
+ * never reaches the browser); posting it takes the buyer to PayHere's page.
+ * PayHere sends them back to this order, which then waits for PayHere's
+ * notification to confirm the payment.
+ */
+export function PayHerePayment({ order }: { order: Order }) {
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const formError = useFormError();
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    formError.clear();
+    try {
+      const { form } = await api<{ form: { action: string; fields: Record<string, string> } }>(
+        `/orders/${order.id}/hosted-checkout`,
+        { method: 'POST', body: { phone } },
+      );
+      const element = document.createElement('form');
+      element.method = 'POST';
+      element.action = form.action;
+      for (const [name, value] of Object.entries(form.fields)) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = name;
+        input.value = value;
+        element.append(input);
+      }
+      document.body.append(element);
+      element.submit(); // leaves the page
+    } catch (err) {
+      formError.setError(err);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate>
+      <p className="muted">
+        Pay by card or mobile wallet on PayHere&apos;s secure page. You&apos;ll come back here
+        afterwards.
+      </p>
+      {formError.message && (
+        <p className="alert payment-error" role="alert">
+          {formError.message}
+        </p>
+      )}
+      <Field
+        label="Mobile number"
+        type="tel"
+        autoComplete="tel"
+        inputMode="tel"
+        required
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        error={formError.field('phone')}
+        placeholder="077 123 4567"
+      />
+      <button type="submit" className="button pay-button" disabled={busy || !phone.trim()}>
+        {busy ? 'Opening PayHere…' : `Pay ${formatMoney(order.total, order.currency)} with PayHere`}
       </button>
     </form>
   );

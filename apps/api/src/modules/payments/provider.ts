@@ -5,7 +5,13 @@ import type { PayoutAccounts } from './payouts.js';
  * the currency's minor unit (cents), which is what Stripe expects.
  */
 export interface PaymentProvider {
-  readonly name: 'stripe' | 'simulated';
+  readonly name: 'stripe' | 'payhere' | 'simulated';
+  /**
+   * True when the platform receives the whole payment and pays organizers
+   * later by bank transfer (PayHere has no split payments). False when the
+   * provider routes each organizer's share itself (Stripe Connect).
+   */
+  readonly collectsForOrganizers: boolean;
   /** For the browser (Stripe.js). Null when payments are simulated. */
   readonly publishableKey: string | null;
   /** Organizers' payout accounts (Stripe Connect, or simulated). */
@@ -26,6 +32,15 @@ export interface PaymentProvider {
   }): Promise<{ id: string; clientSecret: string }>;
 
   getStatus(intentId: string): Promise<IntentStatus>;
+
+  /** Currencies the provider can charge in (upper-case ISO codes); null means any. */
+  readonly currencies: readonly string[] | null;
+
+  /**
+   * For hosted checkouts (PayHere): the signed form the browser posts to the
+   * provider's payment page. Absent for providers paid inside our page.
+   */
+  checkoutForm?(input: HostedCheckout): { action: string; fields: Record<string, string> };
 
   /** Cancels an unpaid intent. Returns its final status (it may already have succeeded). */
   cancel(intentId: string): Promise<IntentStatus>;
@@ -53,13 +68,29 @@ export interface PaymentProvider {
   parseWebhook(rawBody: Buffer, signature: string | undefined): PaymentEvent | null;
 }
 
+export interface HostedCheckout {
+  intentId: string;
+  amount: number;
+  currency: string;
+  description: string;
+  customer: { firstName: string; lastName: string; email: string; phone: string; city: string };
+  /** Where the payer comes back to, after paying or giving up. */
+  returnUrl: string;
+  cancelUrl: string;
+}
+
 export type IntentStatus = 'requires_payment' | 'processing' | 'succeeded' | 'canceled';
 
 export interface PaymentEvent {
   /** The provider's event id; used to process each event once. */
   id: string;
-  type: 'succeeded' | 'failed';
+  type: 'succeeded' | 'failed' | 'chargeback';
   intentId: string;
+  /** What was paid, in minor units, when the provider says (checked against the order). */
+  amount?: number;
+  currency?: string;
+  /** The provider's own id for the payment, when it differs from the intent. */
+  paymentId?: string;
   /** Why a payment attempt failed, in words the payer can act on. */
   failureMessage?: string;
 }

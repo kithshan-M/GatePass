@@ -377,12 +377,17 @@ The total is split across the tickets, so each ticket knows exactly what it cost
 
 ### Organizer payouts
 
-Each organization connects a payout account (Organization → **Payouts**), and the money from its ticket sales goes there.
+How organizers get their money depends on the payment provider:
+
+- **Stripe:** each organization connects its own payout account (below), and Stripe sends each order's share there.
+- **PayHere:** GatePass receives every payment and pays organizers by bank transfer (see [PayHere (Sri Lanka)](#payhere-sri-lanka)).
+
+With Stripe, each organization connects a payout account (Organization → **Payouts**), and the money from its ticket sales goes there.
 
 - **How the money moves: Stripe Connect destination charges.** The buyer pays the platform; when the payment succeeds, Stripe transfers the organizer's share to their Express account automatically, and pays it out to their bank on their payout schedule. The buyer's flow is unchanged (same PaymentIntent, same webhooks).
 - **Platform fee:** `PLATFORM_FEE_BPS` (basis points: 250 = 2.5%) of each paid order is kept from the organizer's share. With destination charges **the platform pays Stripe's processing fees**, so set the fee to at least cover them. Default 0.
 - **Refunds come out of the organizer's account:** the transfer is reversed and the platform fee returned, so the buyer gets everything back.
-- **Onboarding is hosted by Stripe** (identity checks, bank details): GatePass never sees them. Only owners can set up payouts or open the Stripe dashboard; admins can see the status. Stripe Connect pays out in about 45 countries, listed in [payouts.routes.ts](apps/api/src/modules/payouts/payouts.routes.ts). **Sri Lanka is not one of them**: organizers there need a different payout provider (the payout interface, [payouts.ts](apps/api/src/modules/payments/payouts.ts), is provider-agnostic).
+- **Onboarding is hosted by Stripe** (identity checks, bank details): GatePass never sees them. Only owners can set up payouts or open the Stripe dashboard; admins can see the status. Stripe Connect pays out in about 45 countries, listed in [payouts.routes.ts](apps/api/src/modules/payouts/payouts.routes.ts). **Sri Lanka is not one of them**: use [PayHere](#payhere-sri-lanka) there.
 - **Required with real money.** With Stripe, a paid event can't be published, and checkout answers `409 PAYOUTS_NOT_READY`, until the organization's account can receive transfers. Free events never need one.
 - **With simulated payments** payouts are optional (existing data keeps working), and onboarding is a simulated page with "Complete set-up" and "Leave it unfinished", so the whole flow can be tried without Stripe.
 - **Status** is refreshed whenever the payouts page opens. For instant updates (an account verified, or restricted), add a Connect webhook endpoint in Stripe for events on connected accounts (`account.updated`) pointing at `/api/v1/payments/connect-webhook`, and set `STRIPE_CONNECT_WEBHOOK_SECRET`.
@@ -395,6 +400,27 @@ Each organization connects a payout account (Organization → **Payouts**), and 
 | POST   | `/orgs/:orgId/payouts/dashboard`            | owner  | One-time link to the organizer's Stripe dashboard              |
 | POST   | `/orgs/:orgId/payouts/simulated-onboarding` | owner  | Simulated payments only: `{ "outcome": "complete"              | "incomplete" }` |
 | POST   | `/payments/connect-webhook`                 | Stripe | Signed Connect webhooks (`account.updated`)                    |
+
+### PayHere (Sri Lanka)
+
+Stripe Connect can't pay organizers in Sri Lanka, so GatePass also takes payments through [PayHere](https://www.payhere.lk). PayHere has no split payments, so **GatePass collects every payment and owes each organizer their share**, paid by bank transfer. `PAYMENT_PROVIDER=payhere` (or setting `PAYHERE_MERCHANT_ID` with no Stripe key) turns it on; see the `.env.example` files for every setting.
+
+- **Checkout.** The buyer enters a mobile number (PayHere requires one) and is sent to PayHere's payment page with a form the API signs with the merchant secret, which never reaches the browser. Cards and Sri Lankan wallets are handled there. PayHere takes **LKR and USD** only: events in other currencies can't be published.
+- **Payment notifications** arrive at `POST /api/v1/payments/payhere/notify`, form-encoded and signed (`md5sig`). A bad signature or another merchant's id gets `400`. A notification whose amount or currency differs from the order is logged and never fulfils it. Success pays the order and issues tickets; a decline leaves the order open to try again; a chargeback marks the order for review (`payment.chargedBackAt`) and takes it out of the organizer's balance. PayHere can't reach `localhost`: test from a laptop through a tunnel and `PAYHERE_NOTIFY_URL`.
+- **Late or lost notifications:** the order page asks PayHere's Retrieval API, at most once every 15 seconds per order (the Merchant API allows 20 requests per 10 seconds).
+- **Refunds** (whole or partial) use the Merchant API with the order's PayHere payment. A partial refund PayHere confirmed is remembered, so retrying the same refund never sends the money twice. Live Merchant API calls need the server's IP address whitelisted by PayHere support.
+- **The ledger.** Each paid order owes the organizer what the buyer paid, less refunds and the platform fee (`PLATFORM_FEE_BPS`, which should cover PayHere's processing fee, since GatePass pays it). Money from an event becomes payable `PAYOUT_DELAY_DAYS` (default 3) after it starts, so refunds before then come out of money GatePass still holds. Refunds after a payout make the balance negative, and the next payout is smaller.
+- **Bank details** (Organization → Payouts, owners only): bank, branch, account name and number. The number is stored encrypted with `DATA_ENCRYPTION_KEY`, and organizers only ever see its last four digits. Every change emails **every owner** and is written to the audit log, because a changed bank account is how payouts get stolen. Paid events can't be published until bank details are on file.
+- **Recording payouts** (`/admin/payouts`, for the people in `PLATFORM_ADMIN_EMAILS` who have confirmed that address; everyone else gets `404`): it lists every organization owed money with its full bank details. Make the transfer from GatePass's bank first, then record it with the bank's reference. A payout can't exceed what is payable. The organization's owners are emailed, and it appears in their audit log.
+- **Before going live,** check the legal side of holding organizers' money in Sri Lanka (payment facilitation and trust-account rules) with an accountant or lawyer. This is a business decision, not something code settles.
+
+| Method | Path                                | Who            | What                                                 |
+| ------ | ----------------------------------- | -------------- | ---------------------------------------------------- |
+| POST   | `/orders/:orderId/hosted-checkout`  | buyer          | `{ phone }`: the signed form to post to PayHere      |
+| POST   | `/payments/payhere/notify`          | PayHere        | Signed payment notifications                         |
+| PUT    | `/orgs/:orgId/payouts/bank-account` | owner          | Where GatePass sends the organizer's money           |
+| GET    | `/admin/payouts`                    | platform admin | Every organization's balance and bank details        |
+| POST   | `/admin/orgs/:orgId/payouts`        | platform admin | Record a transfer: `{ currency, amount, reference }` |
 
 ### Rate limits
 
@@ -423,6 +449,8 @@ Limits are counted in Redis (a sliding window per key), so they hold across ever
 | Two-step sign-in codes              | 30 / 15 min (and 5 per sign-in)     | IP address (and sign-in attempt)                                        |
 | Two-step settings, account deletion | 10 / 15 min (with password changes) | user                                                                    |
 | Data downloads                      | 5 / hour                            | user                                                                    |
+| Bank details changes                | 20 / 15 min (with payout links)     | user                                                                    |
+| PayHere checkout forms              | 30 / minute (with payments)         | user                                                                    |
 
 Set `RATE_LIMITS=false` to turn them off (load tests do, since they register thousands of buyers from one address). Behind a reverse proxy the client address comes from `X-Forwarded-For`: `TRUST_PROXY` is the number of proxies in front of the API (`1` for the bundled nginx). Set it too high and clients can fake their address to dodge the limits.
 

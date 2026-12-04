@@ -90,7 +90,12 @@ export function applyRateLimits(
   api.get('/events/:eventId/quote', limit(RULES.quote));
   api.post('/tickets/:ticketId/transfer', limit(RULES.transfers));
   api.post(['/transfers/preview', '/transfers/claim'], limit(RULES.accountLinks));
-  api.post('/orders/:orderId/simulate', limit(RULES.payments));
+  api.post(
+    ['/orders/:orderId/simulate', '/orders/:orderId/hosted-checkout'],
+    limit(RULES.payments),
+  );
+  // Where the money goes: rare, and worth slowing down if a session is stolen.
+  api.put('/orgs/:orgId/payouts/bank-account', limit(RULES.payoutLinks));
   api.post('/orgs/:orgId/events/:eventId/check-in/scan', limit(RULES.scan));
   // A sync carries up to 500 scans; door lists are large: both stay generous.
   api.post('/orgs/:orgId/events/:eventId/check-in/sync', limit(RULES.scan));

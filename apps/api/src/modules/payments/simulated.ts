@@ -13,6 +13,12 @@ import type { PayoutAccountStatus, PayoutAccounts } from './payouts.js';
  */
 export class SimulatedProvider implements PaymentProvider {
   readonly name = 'simulated' as const;
+  /**
+   * Off: organizers get simulated payout accounts (like Stripe Connect).
+   * On: GatePass keeps the money and pays out by bank transfer (like PayHere).
+   */
+  collectsForOrganizers = false;
+  readonly currencies = null;
   readonly publishableKey = null;
   readonly payouts: SimulatedPayoutAccounts;
 
