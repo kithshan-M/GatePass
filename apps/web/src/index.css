@@ -958,6 +958,10 @@ input[aria-invalid='true']:focus {
   outline: none;
 }
 
+/* The first tier's colour (the others follow). */
+.seatmap-color-0 {
+  --sec: var(--sec-0);
+}
 .seatmap-color-1 {
   --sec: var(--sec-1);
 }
@@ -3408,4 +3412,315 @@ textarea:disabled {
   background: var(--surface);
   color: var(--fg);
   box-shadow: var(--shadow-sm);
+}
+
+/* ==========================================================================
+   Editing an event
+   ========================================================================== */
+
+.shell:has(> .event-admin-hero) {
+  max-width: 72rem;
+}
+
+.event-admin-hero {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  margin: 0 0 1.5rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  overflow: hidden;
+}
+
+/* A wash of the event's colours behind the title. */
+.event-admin-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--art, var(--brand-grad));
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+.event-admin-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 5.5rem;
+  height: 5.5rem;
+  flex: none;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 80% 15%, rgb(255 255 255 / 0.35), transparent 45%),
+    var(--art, var(--brand-grad));
+  box-shadow: 0 8px 22px rgb(15 23 42 / 0.18);
+}
+
+.event-admin-title {
+  position: relative;
+  flex: 1;
+  min-width: 16rem;
+}
+
+.event-admin-title h1 {
+  margin: 0.2rem 0 0.25rem;
+  font-size: clamp(1.5rem, 1.2rem + 1.3vw, 2.1rem);
+}
+
+.event-admin-title p {
+  margin: 0;
+}
+
+.event-admin-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.event-admin-hero .header-actions {
+  position: relative;
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.event-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.event-admin-main,
+.event-admin-side {
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .field-pair {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+.event-admin-main > .card:first-child {
+  margin-top: 0;
+}
+
+/* The side column stays in view while the long forms scroll. */
+.event-admin-side {
+  position: sticky;
+  top: 5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.event-admin-side .card,
+.event-admin-side .notice {
+  margin: 0;
+}
+
+@media (max-width: 960px) {
+  .event-admin-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* On narrow screens, what to do next comes first. */
+  .event-admin-side {
+    position: static;
+    order: -1;
+  }
+}
+
+.side-card h2 {
+  font-size: 1.05rem;
+  margin-bottom: 0.85rem;
+}
+
+.side-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.side-actions .button {
+  width: 100%;
+}
+
+.publish-issues {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.publish-issues li {
+  position: relative;
+  padding: 0.55rem 0.7rem 0.55rem 2.1rem;
+  font-size: 0.9rem;
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 25%, var(--border));
+  border-radius: var(--radius-sm);
+}
+
+.publish-issues li::before {
+  content: '!';
+  position: absolute;
+  left: 0.6rem;
+  top: 0.55rem;
+  display: grid;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  background: var(--warning);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.ready-line {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0 0 1rem;
+  font-weight: 600;
+  color: var(--success);
+}
+
+.check-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: var(--success);
+  color: #ffffff;
+  font-size: 0.8rem;
+}
+
+.glance {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.55rem 1rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.glance dt {
+  color: var(--muted);
+}
+
+.glance dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.form-section-title {
+  margin: 1.5rem 0 0.85rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.card > form > fieldset > .form-section-title:first-of-type,
+.card > form > .form-section-title:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+/* --- Ticket tiers ------------------------------------------------------------ */
+
+.tier-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.tier-row {
+  gap: 0.9rem;
+  padding: 1.1rem;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--sec);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--sec) 4%, var(--surface));
+}
+
+.tier-row + .tier-row {
+  border-top: 1px solid var(--border);
+}
+
+.tier-row .swatch {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 6px;
+}
+
+.chips legend {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.chip {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  padding: 0.3rem 0.8rem;
+  font-weight: 550;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.chip[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* A published event's tiers can't change: show which sections each one has,
+   without the "taken by another tier" strike-through. */
+.chips:disabled .chip {
+  text-decoration: none;
+  cursor: default;
+}
+
+.chips:disabled .chip[aria-pressed='true'] {
+  opacity: 1;
+}
+
+.chips:disabled .chip[aria-pressed='false'] {
+  opacity: 0.4;
+}
+
+.fees-fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1rem 1.1rem 0.25rem;
+  background: var(--surface-2);
+}
+
+.fees-fieldset legend {
+  padding: 0 0.4rem;
+  font-weight: 700;
+}
+
+.editor-canvas {
+  border-radius: var(--radius-sm);
 }

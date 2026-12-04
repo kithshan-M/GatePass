@@ -184,7 +184,7 @@ export function TierEditor({ event, orgId, editable, onSaved }: Props) {
 
       <ol className="tier-list">
         {rows.map((row, i) => (
-          <li key={row.id} className="tier-row">
+          <li key={row.id} className={`tier-row seatmap-color-${i % 6}`}>
             <span className={`swatch seatmap-color-${i % 6}`} aria-hidden="true" />
             <div className="tier-fields">
               <div className="field-pair">

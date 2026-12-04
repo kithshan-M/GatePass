@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, api } from '../api/client';
 import { CATEGORIES, type Category, type OrgEvent } from '../api/types';
 import { canManage, useOrg } from '../api/useOrg';
-import { PhaseBadge } from '../components/events';
+import { DateTile, PhaseBadge } from '../components/events';
 import { Field } from '../components/Field';
 import { useFormError } from '../components/useFormError';
 import { formatInZone, isoToZonedInput, zonedInputToIso } from '../lib/time';
@@ -117,27 +117,46 @@ export function OrgEventPage() {
       );
     });
 
+  const capacity = event.tiers.reduce((n, t) => n + t.capacity, 0);
+  const salesWindow =
+    event.salesStartAt || event.salesEndAt
+      ? `${event.salesStartAt ? formatInZone(event.salesStartAt, tz) : 'On publishing'} → ${
+          event.salesEndAt ? formatInZone(event.salesEndAt, tz) : 'when it starts'
+        }`
+      : 'From publishing until it starts';
+
   return (
     <>
       <p className="breadcrumb">
         <Link to={`/orgs/${orgId}/events`}>← {org.org.name} events</Link>
       </p>
-      <div className="page-header">
-        <div>
+
+      <header className={`event-admin-hero category--${event.category}`}>
+        <div className="event-admin-art" aria-hidden="true">
+          <DateTile iso={event.startsAt} timeZone={tz} />
+        </div>
+        <div className="event-admin-title">
+          <p className="event-admin-kicker">
+            {CATEGORIES[event.category]} · <PhaseBadge phase={event.phase} />
+          </p>
           <h1>{event.title}</h1>
           <p className="muted">
             {formatInZone(event.startsAt, tz)} · {event.venue.name}, {event.venue.city}
           </p>
         </div>
         <div className="header-actions">
-          <PhaseBadge phase={event.phase} />
+          {event.status !== 'draft' && (
+            <Link className="button button--ghost" to={`/events/${event.id}`}>
+              View public page
+            </Link>
+          )}
           {event.status === 'published' && (
             <Link className="button" to={`/orgs/${orgId}/events/${event.id}/check-in`}>
               Check-in
             </Link>
           )}
         </div>
-      </div>
+      </header>
 
       {event.status === 'cancelled' && (
         <p className="alert" role="status">
@@ -162,93 +181,121 @@ export function OrgEventPage() {
         </div>
       )}
 
-      {manage && (
-        <section className="card">
-          {isDraft ? (
-            <>
-              <h2>Ready to publish?</h2>
-              {event.publishIssues.length === 0 ? (
-                <p className="success">Everything is in place.</p>
+      <div className="event-admin-grid">
+        <div className="event-admin-main">
+          <EventDetails
+            key={`details-${version}`}
+            event={event}
+            orgId={orgId}
+            editable={manage && event.status !== 'cancelled'}
+            onSaved={replace}
+          />
+          <TierEditor
+            key={`tiers-${version}`}
+            event={event}
+            orgId={orgId}
+            editable={manage && isDraft}
+            onSaved={replace}
+          />
+        </div>
+
+        <aside className="event-admin-side">
+          {manage && (
+            <section className="card side-card" aria-labelledby="publish-heading">
+              {isDraft ? (
+                <>
+                  <h2 id="publish-heading">Ready to publish?</h2>
+                  {event.publishIssues.length === 0 ? (
+                    <p className="ready-line">
+                      <span className="check-dot" aria-hidden="true">
+                        ✓
+                      </span>
+                      Everything is in place.
+                    </p>
+                  ) : (
+                    <ul className="publish-issues">
+                      {event.publishIssues.map((issue) => (
+                        <li key={issue}>{issue}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
               ) : (
-                <ul className="checklist">
-                  {event.publishIssues.map((issue) => (
-                    <li key={issue}>{issue}</li>
-                  ))}
-                </ul>
+                <h2 id="publish-heading">Actions</h2>
               )}
-            </>
-          ) : (
-            <h2>Actions</h2>
+              <div className="side-actions">
+                {isDraft && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={event.publishIssues.length > 0}
+                    onClick={publish}
+                  >
+                    Publish event
+                  </button>
+                )}
+                {event.status !== 'draft' && (
+                  <Link
+                    className="button button--ghost"
+                    to={`/orgs/${orgId}/events/${event.id}/report`}
+                  >
+                    Sales report
+                  </Link>
+                )}
+                {event.status === 'published' && (
+                  <button
+                    type="button"
+                    className="button button--ghost button--danger"
+                    onClick={cancelEvent}
+                  >
+                    Cancel event
+                  </button>
+                )}
+                {isDraft && (
+                  <button
+                    type="button"
+                    className="button button--ghost button--danger"
+                    onClick={deleteDraft}
+                  >
+                    Delete draft
+                  </button>
+                )}
+              </div>
+            </section>
           )}
-          <div className="form-actions">
-            {isDraft && (
-              <button
-                type="button"
-                className="button"
-                disabled={event.publishIssues.length > 0}
-                onClick={publish}
-              >
-                Publish event
-              </button>
-            )}
-            {event.status !== 'draft' && (
-              <Link
-                className="button button--ghost"
-                to={`/orgs/${orgId}/events/${event.id}/report`}
-              >
-                Sales report
-              </Link>
-            )}
-            {event.status !== 'draft' && (
-              <Link className="button button--ghost" to={`/events/${event.id}`}>
-                View public page
-              </Link>
-            )}
-            {event.status === 'published' && (
-              <button
-                type="button"
-                className="button button--ghost button--danger"
-                onClick={cancelEvent}
-              >
-                Cancel event
-              </button>
-            )}
-            {isDraft && (
-              <button
-                type="button"
-                className="button button--ghost button--danger push-right"
-                onClick={deleteDraft}
-              >
-                Delete draft
-              </button>
-            )}
-          </div>
-        </section>
-      )}
 
-      {manage && isDraft && event.venueSeatMapChanged && (
-        <p className="notice">
-          The venue&apos;s seat map has changed since this event copied it.{' '}
-          <button type="button" className="link-button" onClick={syncSeatMap}>
-            Update this event&apos;s seat map
-          </button>
-        </p>
-      )}
+          {manage && isDraft && event.venueSeatMapChanged && (
+            <p className="notice">
+              The venue&apos;s seat map has changed since this event copied it.{' '}
+              <button type="button" className="link-button" onClick={syncSeatMap}>
+                Update this event&apos;s seat map
+              </button>
+            </p>
+          )}
 
-      <EventDetails
-        key={`details-${version}`}
-        event={event}
-        orgId={orgId}
-        editable={manage && event.status !== 'cancelled'}
-        onSaved={replace}
-      />
-      <TierEditor
-        key={`tiers-${version}`}
-        event={event}
-        orgId={orgId}
-        editable={manage && isDraft}
-        onSaved={replace}
-      />
+          <section className="card side-card" aria-labelledby="glance-heading">
+            <h2 id="glance-heading">At a glance</h2>
+            <dl className="glance">
+              <dt>Venue</dt>
+              <dd>
+                {event.venue.name}, {event.venue.city}
+              </dd>
+              <dt>Ticket sales</dt>
+              <dd>{salesWindow}</dd>
+              <dt>Tiers</dt>
+              <dd>
+                {event.tiers.length === 0
+                  ? 'None yet'
+                  : `${event.tiers.length} · ${capacity.toLocaleString()} tickets`}
+              </dd>
+              <dt>Per order</dt>
+              <dd>Up to {event.maxTicketsPerOrder}</dd>
+              <dt>Currency</dt>
+              <dd>{event.currency}</dd>
+            </dl>
+          </section>
+        </aside>
+      </div>
     </>
   );
 }
@@ -309,8 +356,8 @@ function EventDetails({
   }
 
   return (
-    <section className="card">
-      <h2>Details</h2>
+    <section className="card" aria-labelledby="details-heading">
+      <h2 id="details-heading">Details</h2>
       <form onSubmit={onSubmit} noValidate>
         <fieldset className="plain" disabled={!editable}>
           {formError.message && (
@@ -318,6 +365,7 @@ function EventDetails({
               {formError.message}
             </p>
           )}
+          <h3 className="form-section-title">Basics</h3>
           <Field
             label="Title"
             value={form.title}
@@ -344,6 +392,7 @@ function EventDetails({
               onChange={set('description')}
             />
           </div>
+          <h3 className="form-section-title">Schedule</h3>
           <div className="field-pair">
             <Field
               label="Starts"
@@ -380,6 +429,7 @@ function EventDetails({
             Times are in {tz}. Leave sales times empty to open sales when you publish and close them
             when the event starts.
           </p>
+          <h3 className="form-section-title">Limits</h3>
           <Field
             label="Max tickets per order"
             type="number"
