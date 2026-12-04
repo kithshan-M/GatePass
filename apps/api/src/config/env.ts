@@ -160,6 +160,11 @@ const envSchema = z
      * public deployment.
      */
     ALLOW_SIMULATED_PAYMENTS: booleanString.default(false),
+    /**
+     * A demo site: every page says payments are test-only and shows the test
+     * card to use. Doesn't change what the API does.
+     */
+    DEMO_MODE: booleanString.default(false),
 
     /**
      * Rate limiting (Redis). Leave on; turn off only for isolated load tests,

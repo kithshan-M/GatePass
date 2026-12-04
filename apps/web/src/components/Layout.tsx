@@ -1,6 +1,7 @@
 import { Link, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { LanguagePicker, useT } from '../i18n';
+import { DemoBanner } from './DemoBanner';
 import { VerifyEmailBanner } from './VerifyEmailBanner';
 
 export function Layout() {
@@ -10,6 +11,7 @@ export function Layout() {
 
   return (
     <>
+      <DemoBanner />
       <header className="topbar">
         <Link to="/" className="brand">
           GatePass

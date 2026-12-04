@@ -40,18 +40,24 @@ const quoteQuery = z.object({ promoCode });
  *   POST /orders/:orderId/cancel     abandon an unpaid order
  *   POST /orders/:orderId/simulate   development only: pay or decline without Stripe
  *   POST /orders/:orderId/hosted-checkout   PayHere: { phone } → the signed form to post to PayHere
- *   GET  /payments/config            which payment provider the browser should load
+ *   GET  /payments/config            which payment provider the browser should load, and
+ *                                    whether this is a demo site (test payments only)
  */
 export function ordersRouter(
   orders: OrdersService,
   provider: PaymentProvider,
   authenticate: RequestHandler,
   appUrl: string,
+  site: { demo: boolean } = { demo: false },
 ): Router {
   const router = Router();
 
   router.get('/payments/config', (_req, res) => {
-    res.json({ provider: provider.name, publishableKey: provider.publishableKey });
+    res.json({
+      provider: provider.name,
+      publishableKey: provider.publishableKey,
+      ...(site.demo && { demo: true }),
+    });
   });
 
   router.get('/events/:eventId/quote', authenticate, async (req, res) => {

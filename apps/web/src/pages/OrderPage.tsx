@@ -174,7 +174,7 @@ export function OrderPage() {
               </p>
             )}
             {config.provider === 'payhere' ? (
-              <PayHerePayment order={order} />
+              <PayHerePayment order={order} demo={config.demo} />
             ) : config.provider === 'stripe' &&
               config.publishableKey &&
               order.payment.clientSecret ? (

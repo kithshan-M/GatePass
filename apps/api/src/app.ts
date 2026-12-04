@@ -56,7 +56,7 @@ export type AppConfig = Pick<
   | 'APP_URL'
   | 'EMAIL_VERIFICATION_REQUIRED'
 > &
-  Partial<Pick<Config, 'DATA_ENCRYPTION_KEY' | 'PLATFORM_ADMIN_EMAILS'>> &
+  Partial<Pick<Config, 'DATA_ENCRYPTION_KEY' | 'PLATFORM_ADMIN_EMAILS' | 'DEMO_MODE'>> &
   Partial<WalletConfig>;
 
 export interface AppDependencies {
@@ -187,7 +187,11 @@ export function createApp({
   );
   api.use('/events', catalogRouter(new CatalogService()));
   api.use('/events/:eventId', holdsRouter(holds, authenticate));
-  api.use(ordersRouter(orders, payments.provider, authenticate, config.APP_URL));
+  api.use(
+    ordersRouter(orders, payments.provider, authenticate, config.APP_URL, {
+      demo: config.DEMO_MODE ?? false,
+    }),
+  );
   api.use(ticketsRouter(tickets, authenticate));
   api.use(
     walletRouter(

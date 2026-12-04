@@ -223,6 +223,8 @@ export interface Order {
 export interface PaymentConfig {
   provider: 'stripe' | 'payhere' | 'simulated';
   publishableKey: string | null;
+  /** A demo site: payments are test-only (DEMO_MODE on the API). */
+  demo?: boolean;
 }
 
 export interface Ticket {

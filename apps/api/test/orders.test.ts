@@ -9,7 +9,7 @@ import { OrderModel } from '../src/modules/orders/order.model.js';
 import { OrdersService } from '../src/modules/orders/orders.service.js';
 import { SimulatedProvider } from '../src/modules/payments/simulated.js';
 import { StripeProvider } from '../src/modules/payments/stripe.js';
-import { buildTestApp, signUp } from './helpers.js';
+import { buildTestApp, signUp, testConfig } from './helpers.js';
 import {
   RecordingBroadcaster,
   TEST_PREFIX,
@@ -334,6 +334,15 @@ describe('order access', () => {
     expect((await request(app).get('/api/v1/payments/config')).body).toEqual({
       provider: 'simulated',
       publishableKey: null,
+    });
+  });
+
+  it('says when the site is a demo, so every page can show it', async () => {
+    const demo = buildTestApp({ config: { ...testConfig, DEMO_MODE: true } });
+    expect((await request(demo).get('/api/v1/payments/config')).body).toEqual({
+      provider: 'simulated',
+      publishableKey: null,
+      demo: true,
     });
   });
 });

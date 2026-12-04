@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LedgerPayoutsOverview, Order } from '../api/types';
+import { AuthProvider } from '../auth/AuthContext';
+import { Layout } from '../components/Layout';
 import { AdminPayoutsPage } from './AdminPayoutsPage';
 import { OrderPage } from './OrderPage';
 import { PayoutsPage } from './PayoutsPage';
@@ -333,5 +335,55 @@ describe('admin payouts page', () => {
     stubApi({});
     renderAt('/admin/payouts', '/admin/payouts', <AdminPayoutsPage />);
     expect((await screen.findByRole('alert')).textContent).toBe('This page is for GatePass staff.');
+  });
+});
+
+describe('demo banner', () => {
+  function renderShell() {
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<h1>Home</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+  }
+
+  it("on a demo site, says payments are test-only and shows PayHere's test card", async () => {
+    stubApi({
+      'GET /payments/config': () =>
+        json(200, { provider: 'payhere', publishableKey: null, demo: true }),
+      'GET /auth/me': () => json(401, { error: { code: 'UNAUTHORIZED', message: 'No' } }),
+    });
+    renderShell();
+    const banner = await screen.findByRole('note');
+    expect(banner.textContent).toBe(
+      "Demo site. Payments are test-only: nothing is charged and the tickets aren't real. Pay with PayHere's test card 4916 2175 0161 1292 (any name, expiry date and CVV).",
+    );
+  });
+
+  it('shows nothing on a real site', async () => {
+    stubApi({
+      'GET /payments/config': () => json(200, { provider: 'payhere', publishableKey: null }),
+      'GET /auth/me': () => json(401, { error: { code: 'UNAUTHORIZED', message: 'No' } }),
+    });
+    renderShell();
+    await screen.findByRole('heading', { name: 'Home' });
+    await waitFor(() => expect(calls.some((c) => c.url === '/payments/config')).toBe(true));
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('repeats the test card on the PayHere payment step', async () => {
+    stubApi({
+      'GET /orders/o1': () => json(200, { order: order() }),
+      'GET /payments/config': () =>
+        json(200, { provider: 'payhere', publishableKey: null, demo: true }),
+    });
+    renderAt('/orders/o1', '/orders/:orderId', <OrderPage />);
+    expect(await screen.findByText('4916 2175 0161 1292')).toBeTruthy();
   });
 });

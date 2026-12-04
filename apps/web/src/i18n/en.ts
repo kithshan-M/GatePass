@@ -39,6 +39,11 @@ export const en = {
   'home.startSelling': 'Start selling tickets',
   'home.deleted': 'Your account was deleted. Thank you for using GatePass.',
 
+  'demo.label': 'Demo site.',
+  'demo.banner': "{label} Payments are test-only: nothing is charged and the tickets aren't real.",
+  'demo.payhereCard': "Pay with PayHere's test card {card} (any name, expiry date and CVV).",
+  'demo.simulated': 'At checkout, use the simulated payment button.',
+
   'notFound.title': 'Page not found',
   'notFound.home': 'Go home',
 

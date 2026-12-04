@@ -5,6 +5,7 @@ import { ApiError, api } from '../api/client';
 import type { Order } from '../api/types';
 import { formatMoney } from '../lib/money';
 import { Field } from '../components/Field';
+import { PAYHERE_TEST_CARD } from '../components/DemoBanner';
 import { useFormError } from '../components/useFormError';
 
 /** Stripe.js is loaded from js.stripe.com once per publishable key (PCI requirement). */
@@ -87,7 +88,7 @@ function StripeForm({ order, onSubmitted }: PaymentProps) {
  * PayHere sends them back to this order, which then waits for PayHere's
  * notification to confirm the payment.
  */
-export function PayHerePayment({ order }: { order: Order }) {
+export function PayHerePayment({ order, demo = false }: { order: Order; demo?: boolean }) {
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const formError = useFormError();
@@ -125,6 +126,12 @@ export function PayHerePayment({ order }: { order: Order }) {
         Pay by card or mobile wallet on PayHere&apos;s secure page. You&apos;ll come back here
         afterwards.
       </p>
+      {demo && (
+        <p className="notice">
+          <strong>Demo site:</strong> use PayHere&apos;s test card <code>{PAYHERE_TEST_CARD}</code>{' '}
+          with any name, expiry date and CVV. No money is taken.
+        </p>
+      )}
       {formError.message && (
         <p className="alert payment-error" role="alert">
           {formError.message}

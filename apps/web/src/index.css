@@ -1905,3 +1905,23 @@ textarea:disabled {
 .audit-table td {
   vertical-align: top;
 }
+
+/* A demo site (DEMO_MODE): above everything, on every page. */
+.demo-banner {
+  padding: 0.5rem 1rem;
+  background: #fef3c7;
+  color: #78350f;
+  border-bottom: 1px solid #fcd34d;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.demo-banner p {
+  margin: 0;
+}
+
+.demo-banner code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  user-select: all;
+  white-space: nowrap;
+}
