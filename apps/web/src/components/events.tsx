@@ -32,31 +32,49 @@ export function EventWhen({ event }: { event: Pick<EventSummary, 'startsAt' | 'v
   );
 }
 
+/** The event's day as a calendar tile, in the venue's time zone. */
+function DateTile({ iso, timeZone }: { iso: string; timeZone: string }) {
+  const { intlLocale } = useT();
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(intlLocale, { timeZone, ...options }).format(new Date(iso));
+  return (
+    <span className="date-tile" aria-hidden="true">
+      <span className="date-tile-month">{part({ month: 'short' })}</span>
+      <span className="date-tile-day">{part({ day: 'numeric' })}</span>
+    </span>
+  );
+}
+
 export function EventCard({ event }: { event: EventSummary }) {
   const i18n = useT();
   const { t } = i18n;
   const price = priceLabel(event, i18n);
   return (
-    <article className="event-card">
-      <p className="event-card-meta">
-        <span>{t(`category.${event.category}`)}</span>
+    <article className={`event-card category--${event.category}`}>
+      <div className="event-card-art">
+        <DateTile iso={event.startsAt} timeZone={event.venue.timezone} />
         {event.phase !== 'on_sale' && <PhaseBadge phase={event.phase} />}
-      </p>
-      <h3>
-        <Link to={`/events/${event.id}`}>{event.title}</Link>
-      </h3>
-      <p className="event-card-when">
-        <EventWhen event={event} />
-      </p>
-      <p className="muted small">
-        {event.venue.name}, {event.venue.city}
-      </p>
-      <p className="event-card-footer">
-        {price && <strong>{price}</strong>}
-        {event.organizer && (
-          <span className="muted small">{t('event.by', { name: event.organizer.name })}</span>
-        )}
-      </p>
+      </div>
+      <div className="event-card-body">
+        <p className="event-card-meta">
+          <span>{t(`category.${event.category}`)}</span>
+        </p>
+        <h3>
+          <Link to={`/events/${event.id}`}>{event.title}</Link>
+        </h3>
+        <p className="event-card-when">
+          <EventWhen event={event} />
+        </p>
+        <p className="muted small">
+          {event.venue.name}, {event.venue.city}
+        </p>
+        <p className="event-card-footer">
+          {price && <strong>{price}</strong>}
+          {event.organizer && (
+            <span className="muted small">{t('event.by', { name: event.organizer.name })}</span>
+          )}
+        </p>
+      </div>
     </article>
   );
 }
